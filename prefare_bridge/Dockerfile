@@ -4,7 +4,10 @@ FROM mcr.microsoft.com/playwright/python:v1.49.1-noble
 
 ENV PYTHONUNBUFFERED=1
 
-RUN pip install --no-cache-dir --break-system-packages \
+# The image ships the browsers (in /ms-playwright) but not the Python package
+# for the system python3, so install it here, pinned to the image's version.
+RUN python3 -m pip install --no-cache-dir --break-system-packages \
+      playwright==1.49.1 \
       paho-mqtt==2.1.0 \
       aiohttp==3.10.11
 
