@@ -88,10 +88,15 @@ class PrefareClient:
                 page.set_default_timeout(30_000)
                 await self._ensure_login(page)
                 ids = await self._discover_weeks(page)
-                log.info("Open weeks: %s", ids)
-                weeks = []
-                for mid in ids:
+                weeks, done = [], set()
+                # Every week page also lists the other weeks, so keep going until
+                # no new week ids turn up.
+                while pending := sorted(set(ids) - done):
+                    mid = pending[0]
+                    done.add(mid)
                     weeks.append(await self._read_week(page, mid))
+                    ids = set(ids) | await self._menu_ids_on_page(page)
+                log.info("Open weeks: %s", sorted(done))
                 await ctx.storage_state(path=str(self.state_file))
             finally:
                 await browser.close()
@@ -152,12 +157,12 @@ class PrefareClient:
             raise RuntimeError("No menu weeks found on the dashboard")
         # The week tabs on any menu page list every open week.
         await page.goto(f"{BASE}/menus/{min(ids)}")
-        await self._wait_loaded(page)
+        await self._wait_menu(page, min(ids))
         ids |= await self._menu_ids_on_page(page)
         return sorted(ids)
 
-    async def _read_week(self, page, menu_id: int) -> dict:
-        await page.goto(f"{BASE}/menus/{menu_id}")
+    async def _wait_menu(self, page, menu_id: int) -> None:
+        """Wait until a week page has its delivery heading and week tabs."""
         await self._wait_loaded(page)
         try:
             await page.wait_for_function(
@@ -166,6 +171,14 @@ class PrefareClient:
             )
         except PWTimeout:
             log.warning("Menu %s: no delivery heading found", menu_id)
+        try:
+            await page.locator('a[href^="/menus/"]').first.wait_for(timeout=5_000)
+        except PWTimeout:
+            pass  # only one week open: no tabs to wait for
+
+    async def _read_week(self, page, menu_id: int) -> dict:
+        await page.goto(f"{BASE}/menus/{menu_id}")
+        await self._wait_menu(page, menu_id)
         raw = await page.evaluate(EXTRACT_JS)
         if self.debug:
             await self._dump(page, f"menu_{menu_id}", raw)

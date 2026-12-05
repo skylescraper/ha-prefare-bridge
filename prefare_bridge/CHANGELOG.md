@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.2
+
+- Find every open week (the week tabs load a moment after the page).
+- Order items were counted twice (Prefare renders a hidden copy of the cart); hidden rows are now skipped.
+- Read the per-serving price; trim stray spaces from meal names.
+
 ## 0.1.1
 
 - Fix: install the Playwright Python package (the base image only had the browser), which stopped the app from starting.

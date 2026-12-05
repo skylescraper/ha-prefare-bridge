@@ -16,7 +16,7 @@ from aiohttp import web
 from mqtt_pub import Publisher
 from prefare import TZ, LoginError, PrefareClient
 
-VERSION = "0.1.1"
+VERSION = "0.1.2"
 DATA = Path("/data")
 OPTIONS = DATA / "options.json"
 LAST = DATA / "last.json"

@@ -63,7 +63,11 @@
     out.subtotal = amountAfter(cartRoot, /^Subtotal$/i);
     out.delivery_fee = amountAfter(cartRoot, /^Delivery Fee$/i);
     out.total = amountAfter(cartRoot, /^Total$/i);
+    // Prefare renders each cart row twice (one copy hidden, for the other screen size):
+    // keep only visible rows, and never the same item twice.
+    const seenCart = new Set();
     for (const b of buttonsIn(cartRoot).filter((b) => /^Remove$/i.test(label(b)))) {
+      if (!b.getClientRects().length) continue;
       let row = b;
       while (row.parentElement && row !== cartRoot && !row.querySelector("img")) row = row.parentElement;
       if (!row || row === cartRoot) continue;
@@ -77,6 +81,9 @@
         const nl = [...row.querySelectorAll("*")].find((e) => e.children.length === 0 && T(e) && !/\$|servings?|each|Remove|^\d+$/i.test(T(e)));
         name = nl ? T(nl) : rt;
       }
+      name = name.trim();
+      if (seenCart.has(name)) continue;
+      seenCart.add(name);
       out.cart.push({
         name,
         qty: qtyInput && /^\d+$/.test(qtyInput.value) ? parseInt(qtyInput.value, 10) : (qtyLeaf ? parseInt(T(qtyLeaf), 10) : null),
@@ -102,7 +109,8 @@
     seen.add(card);
     const ct = T(card);
     const priceM = /\$\s*([\d,]+\.\d{2})\s*\/\s*(kit|each)/i.exec(ct);
-    const perServ = /\(\s*\$\s*([\d.]+)\s*per\s*serving\s*\)/i.exec(ct);
+    // Prefare draws the parentheses with CSS, so they aren't in the text.
+    const perServ = /\$\s*([\d.]+)\s*per\s*serving/i.exec(ct);
     const serv = /(\d+)\s+(servings?|each)\b/i.exec(ct);
     const inOrder = !hasButton(card, /^Add to order$/i);
     const qtyLeaf = [...card.querySelectorAll("*")].find((e) => e.children.length === 0 && /^\d+$/.test(T(e)));
@@ -115,7 +123,7 @@
       if (h.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING) section = T(h);
     }
     out.menu.push({
-      name: img.alt.replace(/^Photo of\s*/i, ""),
+      name: img.alt.replace(/^Photo of\s*/i, "").trim(),
       section,
       price: priceM ? parseFloat(priceM[1].replace(/,/g, "")) : null,
       unit: priceM ? priceM[2].toLowerCase() : null,
