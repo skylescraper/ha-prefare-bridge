@@ -7,6 +7,7 @@ v0.1 is read-only: it never clicks Add, Remove, Save or Skip.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -31,6 +32,12 @@ log = logging.getLogger("prefare")
 
 class LoginError(Exception):
     """Prefare refused the email/password."""
+
+
+def confirm_token_for(menu_id: int, target: dict[str, int]) -> str:
+    """Ties a confirmation to one exact order, for today only."""
+    key = json.dumps([menu_id, sorted(target.items()), datetime.now(TZ).date().isoformat()])
+    return hashlib.sha256(key.encode()).hexdigest()[:10]
 
 
 class OrderError(Exception):
@@ -118,11 +125,14 @@ class PrefareClient:
     # ---------- changing an order ----------
 
     async def set_order(self, menu_id: int, items: dict[str, int], replace: bool,
-                        dry_run: bool, max_kits: int) -> dict:
+                        dry_run: bool, max_kits: int, confirm_over: float = 0,
+                        confirm_token: str | None = None) -> dict:
         """Make one week's order match `items` ({meal name: kits}) and press Save.
 
         replace=True: meals not listed go to 0. replace=False: only listed meals change.
         Nothing is saved unless the cart matches exactly what was asked for.
+        An order whose total would be over `confirm_over` dollars is not saved until the
+        same request comes back with the `confirm_token` from the first answer.
         """
         async with self._session() as page:
             await page.goto(f"{BASE}/menus/{menu_id}")
@@ -156,10 +166,25 @@ class PrefareClient:
             plan = {n: [current.get(n, 0), target.get(n, 0)]
                     for n in sorted(set(current) | set(target))
                     if current.get(n, 0) != target.get(n, 0)}
+            prices = {i["name"]: i.get("price") or 0 for i in before["menu"]}
+            estimate = round(sum(prices[n] * q for n, q in target.items())
+                             + (week.get("delivery_fee") or 0), 2)
+            token = confirm_token_for(menu_id, target)
+            confirmed = bool(confirm_over) and confirm_token == token
             result = {"menu_id": menu_id, "delivery_date": week["delivery_date"],
                       "before": current, "target": target, "changes": plan,
-                      "dry_run": dry_run, "saved": False}
-            if not plan or dry_run:
+                      "estimated_total": estimate, "dry_run": dry_run, "saved": False}
+
+            def needs_confirmation(total: float) -> dict:
+                result.update(needs_confirmation=True, confirm_token=token,
+                              confirm_total=total, confirm_over=confirm_over)
+                return result
+
+            if not plan:
+                return result
+            if confirm_over and estimate > confirm_over and not confirmed:
+                return needs_confirmation(estimate)
+            if dry_run:
                 return result
 
             log.info("Week %s: changing %s", menu_id, plan)
@@ -170,6 +195,10 @@ class PrefareClient:
                 got = {i["name"]: (i["qty"] or 0) for i in check["menu"] if i["in_order"]}
                 if got != target:
                     raise OrderError(f"Cart doesn't match what was asked for (have {got})")
+                # The page's own total is the final word (prices or fees may differ).
+                if confirm_over and (check.get("total") or 0) > confirm_over and not confirmed:
+                    await self._discard(page)
+                    return needs_confirmation(check["total"])
                 await page.get_by_role("button", name="Save order", exact=True).click()
                 await page.get_by_text("All changes saved").wait_for(timeout=20_000)
             except Exception:

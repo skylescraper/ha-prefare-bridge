@@ -16,7 +16,7 @@ from aiohttp import web
 from mqtt_pub import Publisher
 from prefare import TZ, LoginError, OrderError, PrefareClient
 
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 DATA = Path("/data")
 OPTIONS = DATA / "options.json"
 LAST = DATA / "last.json"
@@ -110,9 +110,14 @@ class Bridge:
                         menu_id, items,
                         replace=bool(cmd.get("replace", True)),
                         dry_run=bool(cmd.get("dry_run", False)),
-                        max_kits=int(self.opts.get("max_kits", 20)),
+                        max_kits=int(self.opts.get("max_kits", 6)),
+                        confirm_over=float(self.opts.get("confirm_over", 300)),
+                        confirm_token=cmd.get("confirm_token"),
                     )
-                result.update(out, ok=True)
+                result.update(out, ok=not out.get("needs_confirmation"))
+                if out.get("needs_confirmation"):
+                    result["error"] = (f"Total ${out['confirm_total']:.2f} is over "
+                                       f"${out['confirm_over']:.0f}; confirm to save")
                 self._set_status("ok")
             except (OrderError, LoginError) as err:
                 log.error("Order not changed: %s", err)
@@ -127,7 +132,9 @@ class Bridge:
         else:
             result["error"] = f"Unknown action {action!r}"
         self.status["last_command"] = {k: result.get(k) for k in
-                                       ("id", "action", "ok", "at", "menu_id", "changes", "saved", "dry_run", "error")}
+                                       ("id", "action", "ok", "at", "menu_id", "changes", "saved", "dry_run", "error",
+                                        "needs_confirmation", "confirm_token", "confirm_total",
+                                        "estimated_total", "total")}
         self._set_status(self.status["state"])
         self.pub.publish_result(result)
         return result

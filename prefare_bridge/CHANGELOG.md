@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1
+
+- Kit limit now defaults to 6.
+- New `confirm_over` (default $300): an order whose total would be above it isn't saved. The bridge answers with `needs_confirmation` and a `confirm_token`; sending the same order again with that token saves it. The token only matches that exact order, on that day. The page's own total is checked again just before Save. 0 turns this off.
+
 ## 0.2.0
 
 - **Change orders from Home Assistant.** Send a `set_order` command (MQTT topic `prefare/command`, or `POST api/order`) with a week and meal quantities; the bridge clicks the meals to match and presses Save.
