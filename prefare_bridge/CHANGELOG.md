@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0
+
+- **Change orders from Home Assistant.** Send a `set_order` command (MQTT topic `prefare/command`, or `POST api/order`) with a week and meal quantities; the bridge clicks the meals to match and presses Save.
+- Safety: refuses closed weeks, unknown meal names and orders over `max_kits` (default 20); checks the cart matches before saving and discards everything if it doesn't; re-reads the page afterwards to confirm Prefare kept the change; `dry_run` shows the plan without clicking.
+- Results go to MQTT topic `prefare/command/result` and the status sensor's `last_command` attribute.
+
 ## 0.1.2
 
 - Find every open week (the week tabs load a moment after the page).

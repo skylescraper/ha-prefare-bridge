@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from contextlib import asynccontextmanager
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -20,6 +21,7 @@ from playwright.async_api import async_playwright
 BASE = "https://prefaremeals.com"
 TZ = ZoneInfo("America/Denver")
 EXTRACT_JS = (Path(__file__).parent / "extract.js").read_text()
+CONTROLS_JS = (Path(__file__).parent / "controls.js").read_text()
 WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 MONTHS = ["january", "february", "march", "april", "may", "june", "july",
           "august", "september", "october", "november", "december"]
@@ -29,6 +31,10 @@ log = logging.getLogger("prefare")
 
 class LoginError(Exception):
     """Prefare refused the email/password."""
+
+
+class OrderError(Exception):
+    """An order change was refused or didn't stick; nothing was saved."""
 
 
 def parse_delivery_date(text: str | None, today: date) -> date | None:
@@ -72,7 +78,9 @@ class PrefareClient:
         self.debug = debug
         self.debug_dir.mkdir(parents=True, exist_ok=True)
 
-    async def scrape(self) -> dict:
+    @asynccontextmanager
+    async def _session(self):
+        """A signed-in browser page; saves the session cookies afterwards."""
         async with async_playwright() as pw:
             browser = await pw.chromium.launch(
                 headless=True, args=["--disable-dev-shm-usage", "--disable-gpu"]
@@ -87,21 +95,127 @@ class PrefareClient:
                 page = await ctx.new_page()
                 page.set_default_timeout(30_000)
                 await self._ensure_login(page)
-                ids = await self._discover_weeks(page)
-                weeks, done = [], set()
-                # Every week page also lists the other weeks, so keep going until
-                # no new week ids turn up.
-                while pending := sorted(set(ids) - done):
-                    mid = pending[0]
-                    done.add(mid)
-                    weeks.append(await self._read_week(page, mid))
-                    ids = set(ids) | await self._menu_ids_on_page(page)
-                log.info("Open weeks: %s", sorted(done))
+                yield page
                 await ctx.storage_state(path=str(self.state_file))
             finally:
                 await browser.close()
+
+    async def scrape(self) -> dict:
+        async with self._session() as page:
+            ids = await self._discover_weeks(page)
+            weeks, done = [], set()
+            # Every week page also lists the other weeks, so keep going until
+            # no new week ids turn up.
+            while pending := sorted(set(ids) - done):
+                mid = pending[0]
+                done.add(mid)
+                weeks.append(await self._read_week(page, mid))
+                ids = set(ids) | await self._menu_ids_on_page(page)
+            log.info("Open weeks: %s", sorted(done))
         weeks.sort(key=lambda w: w.get("delivery_date") or "9999")
         return {"weeks": weeks, "fetched_at": datetime.now(TZ).isoformat()}
+
+    # ---------- changing an order ----------
+
+    async def set_order(self, menu_id: int, items: dict[str, int], replace: bool,
+                        dry_run: bool, max_kits: int) -> dict:
+        """Make one week's order match `items` ({meal name: kits}) and press Save.
+
+        replace=True: meals not listed go to 0. replace=False: only listed meals change.
+        Nothing is saved unless the cart matches exactly what was asked for.
+        """
+        async with self._session() as page:
+            await page.goto(f"{BASE}/menus/{menu_id}")
+            await self._wait_menu(page, menu_id)
+            before = await page.evaluate(EXTRACT_JS)
+            week = self._normalize(before, menu_id)
+            if not week["open"]:
+                raise OrderError(f"Week {menu_id} is closed for changes ({week.get('cutoff_label')})")
+            if before.get("unsaved_changes"):
+                raise OrderError("The page already has unsaved changes; not touching it")
+
+            names = {i["name"].lower(): i["name"] for i in before["menu"]}
+            current = {i["name"]: (i["qty"] or 0) for i in before["menu"] if i["in_order"]}
+            target = {} if replace else dict(current)
+            unknown = []
+            for raw_name, qty in items.items():
+                name = names.get(str(raw_name).strip().lower())
+                if not name:
+                    unknown.append(raw_name)
+                    continue
+                q = int(qty)
+                if q < 0:
+                    raise OrderError(f"Negative quantity for {name}")
+                target[name] = q
+            if unknown:
+                raise OrderError(f"Not on this week's menu: {', '.join(map(str, unknown))}")
+            target = {n: q for n, q in target.items() if q > 0}
+            if sum(target.values()) > max_kits:
+                raise OrderError(f"{sum(target.values())} kits is over the {max_kits}-kit safety limit")
+
+            plan = {n: [current.get(n, 0), target.get(n, 0)]
+                    for n in sorted(set(current) | set(target))
+                    if current.get(n, 0) != target.get(n, 0)}
+            result = {"menu_id": menu_id, "delivery_date": week["delivery_date"],
+                      "before": current, "target": target, "changes": plan,
+                      "dry_run": dry_run, "saved": False}
+            if not plan or dry_run:
+                return result
+
+            log.info("Week %s: changing %s", menu_id, plan)
+            try:
+                for name, (_, want) in plan.items():
+                    await self._set_qty(page, name, want)
+                check = await page.evaluate(EXTRACT_JS)
+                got = {i["name"]: (i["qty"] or 0) for i in check["menu"] if i["in_order"]}
+                if got != target:
+                    raise OrderError(f"Cart doesn't match what was asked for (have {got})")
+                await page.get_by_role("button", name="Save order", exact=True).click()
+                await page.get_by_text("All changes saved").wait_for(timeout=20_000)
+            except Exception:
+                await self._dump(page, f"order_{menu_id}_failed")
+                await self._discard(page)
+                raise
+
+            # Read it back fresh to be sure Prefare kept it.
+            await page.reload()
+            await self._wait_menu(page, menu_id)
+            after = await page.evaluate(EXTRACT_JS)
+            saved = {i["name"]: (i["qty"] or 0) for i in after["menu"] if i["in_order"]}
+            if saved != target:
+                raise OrderError(f"Saved, but Prefare now shows {saved}")
+            result.update(saved=True, after=saved, total=after.get("total"))
+            log.info("Week %s saved: %s (total %s)", menu_id, saved, after.get("total"))
+            return result
+
+    async def _set_qty(self, page, name: str, want: int) -> None:
+        for _ in range(want + 25):  # every click moves one kit; bounded so it can't run away
+            c = await page.evaluate(CONTROLS_JS, name)
+            if not c.get("found"):
+                raise OrderError(f"Can't find {name} on the page")
+            have = c.get("qty")
+            if have is None:
+                raise OrderError(f"{name}: {c.get('error')}")
+            if have == want:
+                return
+            which = "add" if have == 0 else ("inc" if want > have else "dec")
+            await page.locator(f'[data-pb="{which}"]').click()
+            # Wait for the count to change before the next click.
+            await page.wait_for_function(
+                "([js, name, prev]) => { const r = eval(js)(name); return r.qty !== prev; }",
+                arg=[CONTROLS_JS, name, have], timeout=10_000,
+            )
+        raise OrderError(f"{name}: quantity didn't reach {want}")
+
+    async def _discard(self, page) -> None:
+        try:
+            btn = page.get_by_role("button", name="Discard changes", exact=True)
+            if await btn.count():
+                await btn.click()
+                await page.get_by_role("button", name="Yes, discard changes").click(timeout=5_000)
+                log.info("Discarded unsaved changes")
+        except Exception as err:
+            log.warning("Could not discard changes: %s", err)
 
     # ---------- steps ----------
 
@@ -184,7 +298,9 @@ class PrefareClient:
             await self._dump(page, f"menu_{menu_id}", raw)
         for w in raw.get("warnings", []):
             log.warning("Menu %s: %s", menu_id, w)
+        return self._normalize(raw, menu_id)
 
+    def _normalize(self, raw: dict, menu_id: int) -> dict:
         today = datetime.now(TZ).date()
         delivery = parse_delivery_date(raw.get("delivery_date_text"), today)
         cutoff = parse_cutoff(raw.get("cutoff_text"), delivery)

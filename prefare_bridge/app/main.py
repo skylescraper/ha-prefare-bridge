@@ -14,9 +14,9 @@ import aiohttp
 from aiohttp import web
 
 from mqtt_pub import Publisher
-from prefare import TZ, LoginError, PrefareClient
+from prefare import TZ, LoginError, OrderError, PrefareClient
 
-VERSION = "0.1.2"
+VERSION = "0.2.0"
 DATA = Path("/data")
 OPTIONS = DATA / "options.json"
 LAST = DATA / "last.json"
@@ -46,6 +46,8 @@ class Bridge:
         self.status = {"state": "starting", "last_error": None, "last_success": None}
         self.lock = asyncio.Lock()
         self.wake = asyncio.Event()
+        self.commands: asyncio.Queue = asyncio.Queue()
+        self.aloop = asyncio.get_running_loop()
 
     async def refresh(self) -> None:
         async with self.lock:
@@ -68,6 +70,67 @@ class Bridge:
             warnings = sum(len(w.get("warnings", [])) for w in data["weeks"])
             self._set_status("ok" if not warnings else "ok_with_warnings")
             log.info("Published %d weeks (%d parser warnings)", len(data["weeks"]), warnings)
+
+    # ---------- commands ----------
+
+    def submit(self, cmd: dict) -> None:
+        """Called from the MQTT thread."""
+        self.aloop.call_soon_threadsafe(self.commands.put_nowait, cmd)
+
+    async def command_worker(self) -> None:
+        while True:
+            cmd = await self.commands.get()
+            await self.run_command(cmd)
+
+    def _menu_id_for(self, cmd: dict) -> int:
+        if cmd.get("menu_id") is not None:
+            return int(cmd["menu_id"])
+        weeks = self.data.get("weeks", [])
+        n = int(cmd.get("week", 0))
+        if not 1 <= n <= len(weeks):
+            raise OrderError(f"No week {n}; give 'week' 1-{len(weeks)} or a 'menu_id'")
+        return int(weeks[n - 1]["menu_id"])
+
+    async def run_command(self, cmd: dict) -> dict:
+        action = cmd.get("action", "set_order")
+        result = {"id": cmd.get("id"), "action": action, "ok": False,
+                  "at": datetime.now(TZ).isoformat()}
+        if action == "refresh":
+            self.wake.set()
+            result["ok"] = True
+        elif action == "set_order":
+            try:
+                menu_id = self._menu_id_for(cmd)
+                items = cmd.get("items")
+                if not isinstance(items, dict):
+                    raise OrderError("'items' must be a mapping of meal name to kits")
+                async with self.lock:
+                    self._set_status("ordering")
+                    out = await self.client.set_order(
+                        menu_id, items,
+                        replace=bool(cmd.get("replace", True)),
+                        dry_run=bool(cmd.get("dry_run", False)),
+                        max_kits=int(self.opts.get("max_kits", 20)),
+                    )
+                result.update(out, ok=True)
+                self._set_status("ok")
+            except (OrderError, LoginError) as err:
+                log.error("Order not changed: %s", err)
+                result["error"] = str(err)
+                self._set_status("ok")  # the bridge itself is fine
+            except Exception as err:
+                log.exception("Order change failed")
+                result["error"] = f"{type(err).__name__}: {err}"
+                self._set_status("error", result["error"])
+            if result.get("saved"):
+                await self.refresh()  # publish the new order to HA right away
+        else:
+            result["error"] = f"Unknown action {action!r}"
+        self.status["last_command"] = {k: result.get(k) for k in
+                                       ("id", "action", "ok", "at", "menu_id", "changes", "saved", "dry_run", "error")}
+        self._set_status(self.status["state"])
+        self.pub.publish_result(result)
+        return result
 
     def _set_status(self, state: str, error: str | None = None) -> None:
         self.status["state"] = state
@@ -126,6 +189,14 @@ def make_app(bridge: Bridge) -> web.Application:
             return web.json_response({"queued": True})
         raise web.HTTPSeeOther("../")
 
+    async def order(request):
+        try:
+            body = await request.json()
+        except ValueError:
+            raise web.HTTPBadRequest(text="Send JSON")
+        body.setdefault("action", "set_order")
+        return web.json_response(await bridge.run_command(body))
+
     async def debug_list(request):
         files = sorted(p.name for p in debug_dir.glob("*")) if debug_dir.exists() else []
         return web.json_response(files)
@@ -140,6 +211,7 @@ def make_app(bridge: Bridge) -> web.Application:
     app.router.add_get("/", index)
     app.router.add_get("/api/state", state)
     app.router.add_post("/api/refresh", refresh)
+    app.router.add_post("/api/order", order)
     app.router.add_get("/debug/", debug_list)
     app.router.add_get("/debug/{name}", debug_file)
     return app
@@ -148,8 +220,12 @@ def make_app(bridge: Bridge) -> web.Application:
 async def main() -> None:
     opts = json.loads(OPTIONS.read_text()) if OPTIONS.exists() else {}
     m = await mqtt_settings()
-    pub = Publisher(m["host"], int(m["port"]), m.get("username"), m.get("password"), VERSION)
+    holder: dict = {}
+    pub = Publisher(m["host"], int(m["port"]), m.get("username"), m.get("password"), VERSION,
+                    on_command=lambda cmd: holder["bridge"].submit(cmd) if "bridge" in holder else None)
     bridge = Bridge(opts, pub)
+    holder["bridge"] = bridge
+    asyncio.get_running_loop().create_task(bridge.command_worker())
 
     runner = web.AppRunner(make_app(bridge))
     await runner.setup()

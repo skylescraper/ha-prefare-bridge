@@ -15,20 +15,37 @@ SLOTS = 4  # Prefare keeps about four delivery weeks open at a time.
 
 
 class Publisher:
-    def __init__(self, host: str, port: int, username: str | None, password: str | None, version: str):
+    def __init__(self, host: str, port: int, username: str | None, password: str | None, version: str,
+                 on_command=None):
         self.version = version
+        self.on_command = on_command  # called (from the MQTT thread) with the decoded JSON
         self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="prefare_bridge")
         if username:
             self.client.username_pw_set(username, password)
         self.client.will_set(f"{BASE}/availability", "offline", retain=True)
         self.client.on_connect = self._on_connect
+        self.client.on_message = self._on_message
         self.client.connect_async(host, port, keepalive=60)
         self.client.loop_start()
 
     def _on_connect(self, client, userdata, flags, reason_code, properties):
         log.info("MQTT connected (%s)", reason_code)
         self._announce()
+        client.subscribe(f"{BASE}/command")
         client.publish(f"{BASE}/availability", "online", retain=True)
+
+    def _on_message(self, client, userdata, msg):
+        try:
+            payload = json.loads(msg.payload or b"{}")
+        except ValueError:
+            log.warning("Ignoring command that isn't JSON: %r", msg.payload[:200])
+            return
+        if self.on_command and isinstance(payload, dict):
+            self.on_command(payload)
+
+    def publish_result(self, result: dict) -> None:
+        """Outcome of a command, for automations (not retained)."""
+        self._pub(f"{BASE}/command/result", result, retain=False)
 
     def _pub(self, topic: str, payload, retain: bool = True) -> None:
         if not isinstance(payload, str):

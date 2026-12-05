@@ -2,7 +2,7 @@
 
 Brings your [Prefare](https://prefaremeals.com) delivery weeks into Home Assistant: each open week's delivery date, edit cutoff, current order, total and full menu.
 
-**Version 0.1 is read-only.** It never adds, removes, saves or skips anything on your Prefare account.
+From version 0.2 it can also change a week's order when asked (see **Changing an order**). It never skips a delivery and never changes anything on its own.
 
 ## Setup
 
@@ -18,6 +18,7 @@ Your login is stored only in this app's settings on your Home Assistant machine.
 | --- | --- | --- |
 | `email` / `password` | — | Your Prefare sign-in. |
 | `poll_minutes` | 180 | How often to check Prefare (30–1440). |
+| `max_kits` | 20 | Safety limit: refuses any order with more kits than this (1–60). |
 | `debug_dumps` | true | Saves a copy of each page the bridge reads (in `/data/debug`, private to the app) to help fix the page reader if Prefare changes its site. |
 
 ## Entities
@@ -29,9 +30,27 @@ Your login is stored only in this app's settings on your Home Assistant machine.
 | `sensor.prefare_status` | `ok`, `ok_with_warnings`, `refreshing`, `login_failed`, `error` | `last_success`, `last_error` |
 | `sensor.prefare_last_update` | Time of the last good read | — |
 
+## Changing an order
+
+Publish JSON to MQTT topic `prefare/command` (for example with the `mqtt.publish` action):
+
+```json
+{"action": "set_order", "week": 1, "items": {"Birria Ramen": 2, "Beef Burrito Bowl with Guacamole": 2}}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `week` or `menu_id` | Which delivery: `week` 1–4 matches `sensor.prefare_week_N`; `menu_id` is Prefare's own number. |
+| `items` | Meal name (as in the week sensor's `menu` attribute, any capitalization) → number of kits. 0 removes it. |
+| `replace` | Default `true`: meals you don't list are removed. `false`: only the listed meals change. |
+| `dry_run` | `true` returns the planned changes without touching the order. |
+| `id` | Optional; copied into the result so an automation can match it. |
+
+The bridge refuses closed weeks, names that aren't on that week's menu, and orders over `max_kits`. It checks the cart before pressing **Save order**, discards the changes if anything doesn't match, and reads the page again afterwards to confirm. The outcome is published to `prefare/command/result` and kept in `sensor.prefare_status` → `last_command`. `{"action": "refresh"}` re-reads Prefare right away.
+
 ## Web page
 
-**Open Web UI** shows a status page with a **Refresh now** button. The same server answers `api/state` (JSON) and `debug/` (saved page copies).
+**Open Web UI** shows a status page with a **Refresh now** button. The same server answers `api/state` (JSON), `api/order` (POST, same JSON as the MQTT command) and `debug/` (saved page copies).
 
 ## How it works
 
