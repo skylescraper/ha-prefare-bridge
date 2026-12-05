@@ -9,10 +9,15 @@ A Home Assistant app that brings [Prefare](https://prefaremeals.com) meal-kit me
 
 See [prefare_bridge/DOCS.md](prefare_bridge/DOCS.md) for entities and options.
 
+## Picker card
+
+`card/prefare-picker-card.js` is a dashboard card for picking each week's meals. Put it in `/config/www/`, add `/local/prefare-picker-card.js?v=<version>` as a JavaScript module resource, then use `type: custom:prefare-picker-card` (options: `max_kits`, `confirm_over`, matching the app's settings).
+
 ## Roadmap
 
 - [x] 0.1 — read menus and orders (read-only)
-- [ ] 0.2 — set meal quantities and save the order from Home Assistant
-- [ ] Picker dashboard card and cutoff reminders
+- [x] 0.2 — set meal quantities and save the order from Home Assistant
+- [x] Picker dashboard card
+- [ ] Cutoff reminders (Home Assistant automations)
 
 Not affiliated with Prefare.
