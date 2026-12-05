@@ -7,19 +7,22 @@ import html
 import json
 import logging
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import aiohttp
 from aiohttp import web
 
+import mail
 from mqtt_pub import Publisher
-from prefare import TZ, LoginError, OrderError, PrefareClient
+from prefare import TZ, LoginError, OrderError, PrefareClient, parse_delivery_date
 
-VERSION = "0.2.2"
+VERSION = "0.3.0"
 DATA = Path("/data")
 OPTIONS = DATA / "options.json"
 LAST = DATA / "last.json"
+UPDATED = DATA / "updated.json"      # delivery date -> {at, by}
+MAIL_SEEN = DATA / "mail_seen.json"  # Message-IDs already handled
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("bridge")
@@ -48,6 +51,79 @@ class Bridge:
         self.wake = asyncio.Event()
         self.commands: asyncio.Queue = asyncio.Queue()
         self.aloop = asyncio.get_running_loop()
+        self.updated: dict = json.loads(UPDATED.read_text()) if UPDATED.exists() else {}
+        self.mail_seen: set = set(json.loads(MAIL_SEEN.read_text())) if MAIL_SEEN.exists() else set()
+
+    # ---------- "has this week's order been updated?" ----------
+
+    def _publish(self) -> None:
+        """Publish the last read, with each week's updated flag added."""
+        if not self.data:
+            return
+        data = dict(self.data)
+        weeks = []
+        for w in self.data.get("weeks", []):
+            u = self.updated.get(w.get("delivery_date") or "")
+            weeks.append({**w, "updated": bool(u), "updated_at": u and u.get("at"), "updated_by": u and u.get("by")})
+        data["weeks"] = weeks
+        self.pub.publish_data(data)
+
+    def _mark(self, delivery_date: str | None, updated: bool, by: str, at: str | None = None) -> None:
+        if not delivery_date:
+            return
+        if updated:
+            self.updated[delivery_date] = {"at": at or datetime.now(TZ).isoformat(), "by": by}
+        else:
+            self.updated.pop(delivery_date, None)
+        cutoff = (datetime.now(TZ).date() - timedelta(days=45)).isoformat()
+        self.updated = {d: v for d, v in self.updated.items() if d >= cutoff}
+        UPDATED.write_text(json.dumps(self.updated, indent=2))
+        log.info("Week %s marked %s (%s)", delivery_date, "updated" if updated else "not updated", by)
+
+    def _delivery_date_for(self, cmd: dict) -> str | None:
+        if cmd.get("delivery_date"):
+            return str(cmd["delivery_date"])
+        mid = self._menu_id_for(cmd)
+        for w in self.data.get("weeks", []):
+            if int(w["menu_id"]) == mid:
+                return w.get("delivery_date")
+        return None
+
+    # ---------- Prefare emails ----------
+
+    async def mail_loop(self) -> None:
+        user, pw = self.opts.get("gmail_user"), self.opts.get("gmail_app_password")
+        if not user or not pw:
+            log.info("Gmail not set up; not reading Prefare emails")
+            return
+        minutes = int(self.opts.get("mail_poll_minutes", 5))
+        while True:
+            try:
+                new = await asyncio.to_thread(mail.fetch_new, user, pw, self.mail_seen)
+                await self._handle_mail(new)
+            except Exception as err:
+                log.warning("Reading Gmail failed: %s", err)
+                self.status["mail_error"] = f"{type(err).__name__}: {err}"[:200]
+                self._set_status(self.status["state"])
+            await asyncio.sleep(minutes * 60)
+
+    async def _handle_mail(self, new: list[dict]) -> None:
+        if self.status.pop("mail_error", None):
+            self._set_status(self.status["state"])
+        if not new:
+            return
+        today = datetime.now(TZ).date()
+        for e in new:
+            self.mail_seen.add(e["message_id"])
+            log.info("Prefare email (%s): %s", e["kind"], e["subject"])
+            if e["kind"] == "order_updated":
+                d = parse_delivery_date(e.get("delivery_label"), today)
+                self._mark(d.isoformat() if d else None, True, "email", e.get("received"))
+            elif e.get("problem"):
+                self.pub.publish_problem(e)
+        MAIL_SEEN.write_text(json.dumps(sorted(self.mail_seen)))
+        self.pub.publish_email(new[-1])
+        self._publish()
 
     async def refresh(self) -> None:
         async with self.lock:
@@ -65,7 +141,7 @@ class Bridge:
                 return
             self.data = data
             LAST.write_text(json.dumps(data, indent=2))
-            self.pub.publish_data(data)
+            self._publish()
             self.status["last_success"] = data["fetched_at"]
             warnings = sum(len(w.get("warnings", [])) for w in data["weeks"])
             self._set_status("ok" if not warnings else "ok_with_warnings")
@@ -129,7 +205,18 @@ class Bridge:
                 result["error"] = f"{type(err).__name__}: {err}"
                 self._set_status("error", result["error"])
             if result.get("saved"):
+                self._mark(result.get("delivery_date"), True, "home_assistant")
                 await self.refresh()  # publish the new order to HA right away
+        elif action == "mark_updated":
+            try:
+                d = self._delivery_date_for(cmd)
+                if not d:
+                    raise OrderError("Which week? Give 'delivery_date', 'menu_id' or 'week'")
+                self._mark(d, bool(cmd.get("updated", True)), str(cmd.get("by", "manual")))
+                self._publish()
+                result.update(ok=True, delivery_date=d)
+            except OrderError as err:
+                result["error"] = str(err)
         else:
             result["error"] = f"Unknown action {action!r}"
         self.status["last_command"] = {k: result.get(k) for k in
@@ -148,8 +235,7 @@ class Bridge:
         self.pub.publish_status(state, {k: v for k, v in self.status.items() if k != "state"})
 
     async def loop(self) -> None:
-        if self.data:
-            self.pub.publish_data(self.data)  # show the last known data right away
+        self._publish()  # show the last known data right away
         minutes = int(self.opts.get("poll_minutes", 180))
         while True:
             await self.refresh()
@@ -189,7 +275,7 @@ def make_app(bridge: Bridge) -> web.Application:
         return web.Response(text=body, content_type="text/html")
 
     async def state(request):
-        return web.json_response({"status": bridge.status, **bridge.data})
+        return web.json_response({"status": bridge.status, "updated": bridge.updated, **bridge.data})
 
     async def refresh(request):
         bridge.wake.set()
@@ -234,6 +320,7 @@ async def main() -> None:
     bridge = Bridge(opts, pub)
     holder["bridge"] = bridge
     asyncio.get_running_loop().create_task(bridge.command_worker())
+    asyncio.get_running_loop().create_task(bridge.mail_loop())
 
     runner = web.AppRunner(make_app(bridge))
     await runner.setup()

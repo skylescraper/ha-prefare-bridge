@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+- **Reads Prefare's emails** from a Gmail inbox they're forwarded to (options `gmail_user`, `gmail_app_password`; checked every `mail_poll_minutes`). Read-only: messages stay unread and are never moved or deleted.
+- Each week now carries `updated` / `updated_at` / `updated_by`: set by a Prefare "order updated" email (so edits on Prefare's website count too), by a save from Home Assistant, or by the new `mark_updated` command.
+- Emails that mention a delay or problem are published to MQTT `prefare/email/problem`. New `sensor.prefare_last_email`.
+
 ## 0.2.2
 
 - New `max_per_item` (default 4): no meal can have more kits than this (0 = no limit).

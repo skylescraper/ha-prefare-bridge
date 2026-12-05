@@ -18,6 +18,7 @@ See [prefare_bridge/DOCS.md](prefare_bridge/DOCS.md) for entities and options.
 - [x] 0.1 — read menus and orders (read-only)
 - [x] 0.2 — set meal quantities and save the order from Home Assistant
 - [x] Picker dashboard card
-- [ ] Cutoff reminders (Home Assistant automations)
+- [x] Cutoff reminders (Home Assistant automations)
+- [x] 0.3 — read Prefare's emails: track updated weeks, flag delays/problems
 
 Not affiliated with Prefare.

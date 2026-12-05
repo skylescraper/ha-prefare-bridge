@@ -21,6 +21,8 @@ Your login is stored only in this app's settings on your Home Assistant machine.
 | `max_kits` | 10 | Safety limit: refuses any order with more kits than this in a week (1–60). |
 | `max_per_item` | 4 | Refuses any order with more kits than this of one meal (0 = no limit). |
 | `confirm_over` | 300 | Orders with a total above this many dollars need a second, confirming request (0 = off). |
+| `gmail_user` / `gmail_app_password` | — | Optional. A Gmail inbox that receives (forwarded) Prefare emails, and a Google app password for it. |
+| `mail_poll_minutes` | 5 | How often to check that inbox (1–120). |
 | `debug_dumps` | true | Saves a copy of each page the bridge reads (in `/data/debug`, private to the app) to help fix the page reader if Prefare changes its site. |
 
 ## Entities
@@ -50,6 +52,14 @@ Publish JSON to MQTT topic `prefare/command` (for example with the `mqtt.publish
 | `confirm_token` | Only for orders over `confirm_over`: the token from the first answer, to confirm. |
 
 The bridge refuses closed weeks, names that aren't on that week's menu, more than `max_per_item` kits of one meal, and orders over `max_kits`. If the total would be over `confirm_over`, nothing is saved: the result has `needs_confirmation: true`, the total and a `confirm_token`; send the same request again with that `confirm_token` to save. It checks the cart before pressing **Save order**, discards the changes if anything doesn't match, and reads the page again afterwards to confirm. The outcome is published to `prefare/command/result` and kept in `sensor.prefare_status` → `last_command`. `{"action": "refresh"}` re-reads Prefare right away.
+
+## Prefare emails
+
+With Gmail set up, the bridge reads messages from `prefaremeals.com` (read-only; they stay unread).
+
+- **"Order updated" emails** mark that delivery week as updated. So do saves from Home Assistant and the `mark_updated` command: `{"action": "mark_updated", "week": 1, "updated": true, "by": "keep"}` (`updated: false` clears it). Week sensors show `updated`, `updated_at`, `updated_by`.
+- **Delay or problem emails** (words like delayed, late, cancelled, out of stock, substitution, refund, sorry; Prefare's standard footer is ignored) are published once to MQTT `prefare/email/problem` with `subject`, `received`, `excerpt`.
+- `sensor.prefare_last_email` shows the newest Prefare email's subject, with `kind`, `received` and a short `excerpt` (taken from above the footer, so no address).
 
 ## Web page
 

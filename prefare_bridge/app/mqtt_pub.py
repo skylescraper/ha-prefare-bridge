@@ -78,6 +78,7 @@ class Publisher:
         self._sensor("status", "Status", icon="mdi:food-variant", entity_category="diagnostic")
         self._sensor("last_update", "Last update", device_class="timestamp", entity_category="diagnostic")
         self._sensor("next_cutoff", "Next cutoff", device_class="timestamp", icon="mdi:clock-alert-outline")
+        self._sensor("last_email", "Last Prefare email", icon="mdi:email-outline")
         for n in range(1, SLOTS + 1):
             self._sensor(f"week_{n}", f"Week {n}", device_class="date", icon="mdi:truck-delivery-outline")
 
@@ -116,6 +117,16 @@ class Publisher:
                 for i in w.get("menu", [])
             ]
             self._pub(f"{BASE}/week_{n}/attributes", attrs)
+
+    def publish_email(self, e: dict) -> None:
+        self._pub(f"{BASE}/last_email/state", (e.get("subject") or "")[:250] or "None")
+        self._pub(f"{BASE}/last_email/attributes",
+                  {k: e.get(k) for k in ("received", "kind", "problem", "delivery_label", "excerpt")})
+
+    def publish_problem(self, e: dict) -> None:
+        """A Prefare email that sounds like a delay or problem (not retained)."""
+        self._pub(f"{BASE}/email/problem",
+                  {k: e.get(k) for k in ("subject", "received", "excerpt", "matched")}, retain=False)
 
     def close(self) -> None:
         self._pub(f"{BASE}/availability", "offline")
