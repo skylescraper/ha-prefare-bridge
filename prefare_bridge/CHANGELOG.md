@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.2
+
+- New `max_per_item` (default 4): no meal can have more kits than this (0 = no limit).
+- `max_kits` default is now 10 per week.
+
 ## 0.2.1
 
 - Kit limit now defaults to 6.

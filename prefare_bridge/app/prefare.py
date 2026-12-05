@@ -126,7 +126,7 @@ class PrefareClient:
 
     async def set_order(self, menu_id: int, items: dict[str, int], replace: bool,
                         dry_run: bool, max_kits: int, confirm_over: float = 0,
-                        confirm_token: str | None = None) -> dict:
+                        confirm_token: str | None = None, max_per_item: int = 0) -> dict:
         """Make one week's order match `items` ({meal name: kits}) and press Save.
 
         replace=True: meals not listed go to 0. replace=False: only listed meals change.
@@ -160,6 +160,9 @@ class PrefareClient:
             if unknown:
                 raise OrderError(f"Not on this week's menu: {', '.join(map(str, unknown))}")
             target = {n: q for n, q in target.items() if q > 0}
+            too_many = [f"{n} ({q})" for n, q in target.items() if max_per_item and q > max_per_item]
+            if too_many:
+                raise OrderError(f"Over the {max_per_item}-kit limit per meal: {', '.join(too_many)}")
             if sum(target.values()) > max_kits:
                 raise OrderError(f"{sum(target.values())} kits is over the {max_kits}-kit safety limit")
 

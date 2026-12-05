@@ -18,7 +18,8 @@ Your login is stored only in this app's settings on your Home Assistant machine.
 | --- | --- | --- |
 | `email` / `password` | — | Your Prefare sign-in. |
 | `poll_minutes` | 180 | How often to check Prefare (30–1440). |
-| `max_kits` | 6 | Safety limit: refuses any order with more kits than this (1–60). |
+| `max_kits` | 10 | Safety limit: refuses any order with more kits than this in a week (1–60). |
+| `max_per_item` | 4 | Refuses any order with more kits than this of one meal (0 = no limit). |
 | `confirm_over` | 300 | Orders with a total above this many dollars need a second, confirming request (0 = off). |
 | `debug_dumps` | true | Saves a copy of each page the bridge reads (in `/data/debug`, private to the app) to help fix the page reader if Prefare changes its site. |
 
@@ -48,7 +49,7 @@ Publish JSON to MQTT topic `prefare/command` (for example with the `mqtt.publish
 | `id` | Optional; copied into the result so an automation can match it. |
 | `confirm_token` | Only for orders over `confirm_over`: the token from the first answer, to confirm. |
 
-The bridge refuses closed weeks, names that aren't on that week's menu, and orders over `max_kits`. If the total would be over `confirm_over`, nothing is saved: the result has `needs_confirmation: true`, the total and a `confirm_token`; send the same request again with that `confirm_token` to save. It checks the cart before pressing **Save order**, discards the changes if anything doesn't match, and reads the page again afterwards to confirm. The outcome is published to `prefare/command/result` and kept in `sensor.prefare_status` → `last_command`. `{"action": "refresh"}` re-reads Prefare right away.
+The bridge refuses closed weeks, names that aren't on that week's menu, more than `max_per_item` kits of one meal, and orders over `max_kits`. If the total would be over `confirm_over`, nothing is saved: the result has `needs_confirmation: true`, the total and a `confirm_token`; send the same request again with that `confirm_token` to save. It checks the cart before pressing **Save order**, discards the changes if anything doesn't match, and reads the page again afterwards to confirm. The outcome is published to `prefare/command/result` and kept in `sensor.prefare_status` → `last_command`. `{"action": "refresh"}` re-reads Prefare right away.
 
 ## Web page
 

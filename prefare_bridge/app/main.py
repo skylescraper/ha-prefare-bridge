@@ -16,7 +16,7 @@ from aiohttp import web
 from mqtt_pub import Publisher
 from prefare import TZ, LoginError, OrderError, PrefareClient
 
-VERSION = "0.2.1"
+VERSION = "0.2.2"
 DATA = Path("/data")
 OPTIONS = DATA / "options.json"
 LAST = DATA / "last.json"
@@ -110,7 +110,8 @@ class Bridge:
                         menu_id, items,
                         replace=bool(cmd.get("replace", True)),
                         dry_run=bool(cmd.get("dry_run", False)),
-                        max_kits=int(self.opts.get("max_kits", 6)),
+                        max_kits=int(self.opts.get("max_kits", 10)),
+                        max_per_item=int(self.opts.get("max_per_item", 4)),
                         confirm_over=float(self.opts.get("confirm_over", 300)),
                         confirm_token=cmd.get("confirm_token"),
                     )

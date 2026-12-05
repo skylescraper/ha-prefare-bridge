@@ -11,7 +11,7 @@ See [prefare_bridge/DOCS.md](prefare_bridge/DOCS.md) for entities and options.
 
 ## Picker card
 
-`card/prefare-picker-card.js` is a dashboard card for picking each week's meals. Put it in `/config/www/`, add `/local/prefare-picker-card.js?v=<version>` as a JavaScript module resource, then use `type: custom:prefare-picker-card` (options: `max_kits`, `confirm_over`, matching the app's settings).
+`card/prefare-picker-card.js` is a dashboard card for picking each week's meals. Put it in `/config/www/`, add `/local/prefare-picker-card.js?v=<version>` as a JavaScript module resource, then use `type: custom:prefare-picker-card` (options: `max_kits`, `max_per_item`, `confirm_over`, matching the app's settings).
 
 ## Roadmap
 

@@ -5,10 +5,11 @@
  * confirmation over a dollar amount); this card only mirrors them.
  *
  * type: custom:prefare-picker-card
- * max_kits: 6            # optional, should match the app's max_kits
+ * max_kits: 10           # optional, should match the app's max_kits
+ * max_per_item: 4        # optional, should match the app's max_per_item
  * confirm_over: 300      # optional, should match the app's confirm_over
  */
-const CARD_VERSION = "1.0.0";
+const CARD_VERSION = "1.1.0";
 
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -30,7 +31,8 @@ class PrefarePickerCard extends HTMLElement {
     this._config = {
       weeks: ["sensor.prefare_week_1", "sensor.prefare_week_2", "sensor.prefare_week_3", "sensor.prefare_week_4"],
       status: "sensor.prefare_status",
-      max_kits: 6,
+      max_kits: 10,
+      max_per_item: 4,
       confirm_over: 300,
       ...config,
     };
@@ -103,6 +105,8 @@ class PrefarePickerCard extends HTMLElement {
     const next = Math.max(0, (d[name] || 0) + delta);
     if (delta > 0 && kits >= this._config.max_kits) {
       this._message = { kind: "warn", text: `The limit is ${this._config.max_kits} kits a week.` };
+    } else if (delta > 0 && this._config.max_per_item && next > this._config.max_per_item) {
+      this._message = { kind: "warn", text: `The limit is ${this._config.max_per_item} kits of one meal.` };
     } else {
       if (next) d[name] = next;
       else delete d[name];
@@ -218,7 +222,7 @@ class PrefarePickerCard extends HTMLElement {
             ? `<span class="qty-ro">${q} kit${q > 1 ? "s" : ""}</span>`
             : ""
           : q
-          ? `<div class="stepper"><button data-dec="${esc(m.name)}" ${busy ? "disabled" : ""} aria-label="Fewer">\u2212</button><span>${q}</span><button data-inc="${esc(m.name)}" ${busy || kits >= this._config.max_kits ? "disabled" : ""} aria-label="More">+</button></div>`
+          ? `<div class="stepper"><button data-dec="${esc(m.name)}" ${busy ? "disabled" : ""} aria-label="Fewer">\u2212</button><span>${q}</span><button data-inc="${esc(m.name)}" ${busy || kits >= this._config.max_kits || (this._config.max_per_item && q >= this._config.max_per_item) ? "disabled" : ""} aria-label="More">+</button></div>`
           : `<button class="add" data-inc="${esc(m.name)}" ${busy || kits >= this._config.max_kits ? "disabled" : ""}>Add</button>`;
         return `<div class="meal${q ? " picked" : ""}${changed ? " changed" : ""}">
           ${m.image ? `<img src="${esc(smallImg(m.image))}" alt="" loading="lazy">` : '<div class="noimg"></div>'}
