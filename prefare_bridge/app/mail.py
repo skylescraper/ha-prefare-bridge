@@ -1,4 +1,4 @@
-"""Reads Prefare's emails (forwarded to a Gmail inbox) over IMAP.
+"""Reads Prefare's (and NurtureLife's) emails, forwarded to a Gmail inbox, over IMAP.
 
 Read-only: messages are fetched with BODY.PEEK so they stay unread, and nothing
 is moved, labelled or deleted. Seen messages are remembered by Message-ID.
@@ -98,5 +98,91 @@ def fetch_new(user: str, password: str, seen: set[str], days: int = 30) -> list[
                 "excerpt": _main_part(body)[:400],
                 **info,
             })
+    out.sort(key=lambda e: e.get("received") or "")
+    return out
+
+
+# ---------- NurtureLife (kids' meal delivery) ----------
+# Only the delivery date (and the order-change deadline) is read. Example text, from
+# "Please Review Your Upcoming Order":
+#   "...preparing your order for delivery on *Wednesday, December 16*. ..."
+#   "Please make any changes to your order by *11:59pm on Thursday, December 10."
+
+NL_MONTHS = {m: i for i, m in enumerate(
+    ["january", "february", "march", "april", "may", "june", "july", "august",
+     "september", "october", "november", "december"], start=1)}
+_MD = r"(?:[A-Za-z]+day,?\s+)?([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?"
+NL_DELIVERY_RES = [
+    re.compile(r"delivery\s+on\s+[*_]*\s*" + _MD, re.I),
+    re.compile(r"(?:arriv\w*|deliver\w*|expected)\s+(?:on|by)\s+[*_]*\s*" + _MD, re.I),
+    re.compile(r"(?:delivery|arrival)\s+date:?\s+[*_]*\s*" + _MD, re.I),
+]
+NL_EDIT_RE = re.compile(r"changes[^.]{0,60}?by\s+[*_]*\s*(\d{1,2})(?::(\d\d))?\s*([ap])\.?m\.?\s+on\s+" + _MD, re.I)
+
+
+def _nl_date(month: str, day: str, ref: datetime):
+    """Month name + day -> date, picking the year closest to the email's date."""
+    m = NL_MONTHS.get(month.lower()) or next((v for k, v in NL_MONTHS.items() if k.startswith(month.lower()[:3])), None)
+    if not m:
+        return None
+    try:
+        d = datetime(ref.year, m, int(day)).date()
+    except ValueError:
+        return None
+    if (d - ref.date()).days < -200:
+        d = d.replace(year=d.year + 1)
+    elif (d - ref.date()).days > 200:
+        d = d.replace(year=d.year - 1)
+    return d
+
+
+def parse_nurturelife(body: str, received: datetime) -> dict:
+    flat = re.sub(r"\s+", " ", body)
+    out: dict = {"delivery_date": None, "edit_by": None}
+    for rx in NL_DELIVERY_RES:
+        m = rx.search(flat)
+        if m:
+            d = _nl_date(m.group(1), m.group(2), received)
+            if d:
+                out["delivery_date"] = d.isoformat()
+                break
+    m = NL_EDIT_RE.search(flat)
+    if m:
+        d = _nl_date(m.group(4), m.group(5), received)
+        if d:
+            hour = int(m.group(1)) % 12 + (12 if m.group(3).lower() == "p" else 0)
+            out["edit_by"] = datetime(d.year, d.month, d.day, hour, int(m.group(2) or 0)).isoformat()
+    return out
+
+
+def fetch_nurturelife(user: str, password: str, seen: set[str], days: int = 30) -> list[dict]:
+    """NurtureLife emails (sent by them, or forwarded by hand) not in `seen`, oldest first."""
+    since = (datetime.now() - timedelta(days=days)).strftime("%d-%b-%Y")
+    out = []
+    with imaplib.IMAP4_SSL("imap.gmail.com", 993, timeout=30) as imap:
+        imap.login(user, password)
+        status, _ = imap.select('"[Gmail]/All Mail"', readonly=True)
+        if status != "OK":
+            imap.select("INBOX", readonly=True)
+        status, data = imap.search(None, f'(SINCE {since} OR FROM "nurturelife.com" BODY "nurturelife.com")')
+        if status != "OK":
+            return out
+        for num in data[0].split():
+            status, parts = imap.fetch(num, "(BODY.PEEK[])")
+            if status != "OK" or not parts or not isinstance(parts[0], tuple):
+                continue
+            msg = email.message_from_bytes(parts[0][1], policy=default_policy)
+            mid = (msg.get("Message-ID") or f"num-{num.decode()}").strip()
+            if mid in seen:
+                continue
+            subject = str(msg.get("Subject") or "").strip()
+            try:
+                received = parsedate_to_datetime(msg.get("Date"))
+            except Exception:
+                received = datetime.now()
+            received = received.replace(tzinfo=None)
+            body = _text(msg)
+            out.append({"message_id": mid, "subject": subject[:250], "received": received.isoformat(),
+                        **parse_nurturelife(body, received)})
     out.sort(key=lambda e: e.get("received") or "")
     return out

@@ -17,12 +17,14 @@ import mail
 from mqtt_pub import Publisher
 from prefare import TZ, LoginError, OrderError, PrefareClient, parse_delivery_date
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 DATA = Path("/data")
 OPTIONS = DATA / "options.json"
 LAST = DATA / "last.json"
 UPDATED = DATA / "updated.json"      # delivery date -> {at, by}
 MAIL_SEEN = DATA / "mail_seen.json"  # Message-IDs already handled
+NL_SEEN = DATA / "nurturelife_seen.json"
+NL_STATE = DATA / "nurturelife.json"  # newest NurtureLife delivery read from email
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("bridge")
@@ -53,6 +55,8 @@ class Bridge:
         self.aloop = asyncio.get_running_loop()
         self.updated: dict = json.loads(UPDATED.read_text()) if UPDATED.exists() else {}
         self.mail_seen: set = set(json.loads(MAIL_SEEN.read_text())) if MAIL_SEEN.exists() else set()
+        self.nl_seen: set = set(json.loads(NL_SEEN.read_text())) if NL_SEEN.exists() else set()
+        self.nl: dict = json.loads(NL_STATE.read_text()) if NL_STATE.exists() else {}
 
     # ---------- "has this week's order been updated?" ----------
 
@@ -101,6 +105,8 @@ class Bridge:
             try:
                 new = await asyncio.to_thread(mail.fetch_new, user, pw, self.mail_seen)
                 await self._handle_mail(new)
+                nl = await asyncio.to_thread(mail.fetch_nurturelife, user, pw, self.nl_seen)
+                self._handle_nurturelife(nl)
             except Exception as err:
                 log.warning("Reading Gmail failed: %s", err)
                 self.status["mail_error"] = f"{type(err).__name__}: {err}"[:200]
@@ -124,6 +130,18 @@ class Bridge:
         MAIL_SEEN.write_text(json.dumps(sorted(self.mail_seen)))
         self.pub.publish_email(new[-1])
         self._publish()
+
+    def _handle_nurturelife(self, new: list[dict]) -> None:
+        """Keep the delivery date from the newest NurtureLife email that names one."""
+        for e in new:
+            self.nl_seen.add(e["message_id"])
+            log.info("NurtureLife email: %s -> delivery %s", e["subject"], e.get("delivery_date"))
+            if e.get("delivery_date") and (e.get("received") or "") >= (self.nl.get("received") or ""):
+                self.nl = {k: e.get(k) for k in ("delivery_date", "edit_by", "subject", "received")}
+        if new:
+            NL_SEEN.write_text(json.dumps(sorted(self.nl_seen)))
+            NL_STATE.write_text(json.dumps(self.nl, indent=2))
+        self.pub.publish_nurturelife(self.nl)
 
     async def refresh(self) -> None:
         async with self.lock:
@@ -275,7 +293,7 @@ def make_app(bridge: Bridge) -> web.Application:
         return web.Response(text=body, content_type="text/html")
 
     async def state(request):
-        return web.json_response({"status": bridge.status, "updated": bridge.updated, **bridge.data})
+        return web.json_response({"status": bridge.status, "updated": bridge.updated, "nurturelife": bridge.nl, **bridge.data})
 
     async def refresh(request):
         bridge.wake.set()

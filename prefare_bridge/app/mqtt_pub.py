@@ -81,6 +81,20 @@ class Publisher:
         self._sensor("last_email", "Last Prefare email", icon="mdi:email-outline")
         for n in range(1, SLOTS + 1):
             self._sensor(f"week_{n}", f"Week {n}", device_class="date", icon="mdi:truck-delivery-outline")
+        # NurtureLife, read from the same inbox; its own device so it doesn't look like Prefare.
+        self._pub(f"{PREFIX}/sensor/nurturelife_next_delivery/config", {
+            "name": "Next delivery",
+            "unique_id": "nurturelife_next_delivery",
+            "default_entity_id": "sensor.nurturelife_next_delivery",
+            "state_topic": "nurturelife/next_delivery/state",
+            "json_attributes_topic": "nurturelife/next_delivery/attributes",
+            "availability_topic": f"{BASE}/availability",
+            "device_class": "date",
+            "icon": "mdi:package-variant-closed",
+            "device": {"identifiers": ["nurturelife_via_prefare_bridge"], "name": "NurtureLife",
+                       "manufacturer": "NurtureLife (via Prefare Bridge)", "model": "Email reader",
+                       "sw_version": self.version},
+        })
 
     # ---------- state ----------
 
@@ -127,6 +141,11 @@ class Publisher:
         """A Prefare email that sounds like a delay or problem (not retained)."""
         self._pub(f"{BASE}/email/problem",
                   {k: e.get(k) for k in ("subject", "received", "excerpt", "matched")}, retain=False)
+
+    def publish_nurturelife(self, info: dict) -> None:
+        self._pub("nurturelife/next_delivery/state", info.get("delivery_date") or "None")
+        self._pub("nurturelife/next_delivery/attributes",
+                  {k: info.get(k) for k in ("edit_by", "subject", "received")})
 
     def close(self) -> None:
         self._pub(f"{BASE}/availability", "offline")

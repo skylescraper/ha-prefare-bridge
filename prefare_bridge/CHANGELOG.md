@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0
+
+- **Reads NurtureLife emails** from the same Gmail inbox (sent by NurtureLife, auto-forwarded, or forwarded by hand). New `sensor.nurturelife_next_delivery` (device "NurtureLife"): state = delivery date from the newest NurtureLife email that names one, e.g. "Please Review Your Upcoming Order" ("...for delivery on Wednesday, December 16"). Attributes: `edit_by` (order-change deadline when the email gives one), `subject`, `received`. Only dates are kept; nothing else from those emails is published.
+
 ## 0.3.0
 
 - **Reads Prefare's emails** from a Gmail inbox they're forwarded to (options `gmail_user`, `gmail_app_password`; checked every `mail_poll_minutes`). Read-only: messages stay unread and are never moved or deleted.

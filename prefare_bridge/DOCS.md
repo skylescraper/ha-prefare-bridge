@@ -68,3 +68,7 @@ With Gmail set up, the bridge reads messages from `prefaremeals.com` (read-only;
 ## How it works
 
 Prefare has no public API, so the bridge runs a headless Chromium browser (Playwright), signs in and reads each week's page like a person would. Expect about 500 MB of memory while a check runs, and nothing in between.
+
+## NurtureLife emails
+
+With Gmail set up, the bridge also reads NurtureLife emails in the same inbox (from `nurturelife.com`, or forwards that mention it). `sensor.nurturelife_next_delivery` shows the delivery date from the newest one that names a date ("...for delivery on Wednesday, December 16"), with `edit_by` (the "make any changes by" deadline, when given), `subject` and `received`. Nothing else from those emails is published.
