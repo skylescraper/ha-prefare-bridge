@@ -17,7 +17,7 @@ import mail
 from mqtt_pub import Publisher
 from prefare import TZ, LoginError, OrderError, PrefareClient, parse_delivery_date
 
-VERSION = "0.5.0"
+VERSION = "0.5.1"
 DATA = Path("/data")
 OPTIONS = DATA / "options.json"
 LAST = DATA / "last.json"
@@ -303,7 +303,22 @@ class Bridge:
             self._prune_deliveries()
             self._publish()
 
+    def _seed_from_debug(self) -> None:
+        """Weeks that closed before this memory existed: recover them from the debug page copies."""
+        for p in sorted((DATA / "debug").glob("menu_*.json")):
+            try:
+                mid = int(p.stem.split("_", 1)[1])
+                w = self.client._normalize(json.loads(p.read_text()), mid)
+            except Exception as err:
+                log.warning("Skipping %s: %s", p.name, err)
+                continue
+            d = w.get("delivery_date")
+            if d and (d not in self.deliveries or self.deliveries[d].get("seeded_from")):
+                self.deliveries[d] = {k: w.get(k) for k in DELIVERY_KEYS}
+                log.info("Remembered delivery %s from %s", d, p.name)
+
     async def loop(self) -> None:
+        self._seed_from_debug()
         self._remember_weeks()
         self._publish()  # show the last known data right away
         minutes = int(self.opts.get("poll_minutes", 180))

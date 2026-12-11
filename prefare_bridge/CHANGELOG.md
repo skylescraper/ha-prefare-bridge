@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1
+
+- On start, weeks that closed before 0.5.0 are recovered from the saved page copies (`/data/debug/menu_*.json`), so their order and meal count show in `sensor.prefare_next_delivery`.
+
 ## 0.5.0
 
 - **New `sensor.prefare_next_delivery`**: the soonest delivery still to come, including a week whose menu has already closed. Prefare stops listing a week at its Friday cutoff, days before the Sunday delivery, so the week sensors skip ahead; this one doesn't. It keeps the last read of each week (order, meal/kit count, total, `updated`) in `/data/deliveries.json` until the delivery day has passed, then moves on just after midnight. Attributes match the week sensors (no menu), plus `listed` (still on Prefare's menu pages) and `open`.
