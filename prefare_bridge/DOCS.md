@@ -30,6 +30,7 @@ Your login is stored only in this app's settings on your Home Assistant machine.
 | Entity | State | Attributes |
 | --- | --- | --- |
 | `sensor.prefare_week_1` … `_4` | Delivery date, soonest first | `menu_id`, `url`, `cutoff`, `open`, `status`, `order` (name, qty, servings, price), `meal_count`, `kit_count`, `subtotal`, `delivery_fee`, `total`, `menu` (name, section, price, tags, in_order, qty, favorite, image) |
+| `sensor.prefare_next_delivery` | Soonest delivery still to come — unlike the week sensors, it keeps a week after its menu closes (Friday) until delivery day (Sunday) has passed | Same as the week sensors (no `menu`), plus `listed` (still on Prefare's menu pages) |
 | `sensor.prefare_next_cutoff` | Next edit deadline still ahead | `menu_id`, `delivery_date`, `meal_count`, `url` |
 | `sensor.prefare_status` | `ok`, `ok_with_warnings`, `refreshing`, `login_failed`, `error` | `last_success`, `last_error` |
 | `sensor.prefare_last_update` | Time of the last good read | — |

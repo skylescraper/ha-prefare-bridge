@@ -81,6 +81,8 @@ class Publisher:
         self._sensor("last_email", "Last Prefare email", icon="mdi:email-outline")
         for n in range(1, SLOTS + 1):
             self._sensor(f"week_{n}", f"Week {n}", device_class="date", icon="mdi:truck-delivery-outline")
+        self._sensor("next_delivery", "Next delivery", device_class="date", icon="mdi:truck-delivery",
+                     default_entity_id="sensor.prefare_next_delivery")
         # NurtureLife, read from the same inbox; its own device so it doesn't look like Prefare.
         self._pub(f"{PREFIX}/sensor/nurturelife_next_delivery/config", {
             "name": "Next delivery",
@@ -131,6 +133,11 @@ class Publisher:
                 for i in w.get("menu", [])
             ]
             self._pub(f"{BASE}/week_{n}/attributes", attrs)
+
+    def publish_next_delivery(self, w: dict | None) -> None:
+        """Soonest delivery still to come, including a week whose menu has already closed."""
+        self._pub(f"{BASE}/next_delivery/state", (w and w.get("delivery_date")) or "None")
+        self._pub(f"{BASE}/next_delivery/attributes", w or {"menu_id": None})
 
     def publish_email(self, e: dict) -> None:
         self._pub(f"{BASE}/last_email/state", (e.get("subject") or "")[:250] or "None")

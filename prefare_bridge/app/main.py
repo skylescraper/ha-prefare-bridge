@@ -17,7 +17,7 @@ import mail
 from mqtt_pub import Publisher
 from prefare import TZ, LoginError, OrderError, PrefareClient, parse_delivery_date
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 DATA = Path("/data")
 OPTIONS = DATA / "options.json"
 LAST = DATA / "last.json"
@@ -25,6 +25,10 @@ UPDATED = DATA / "updated.json"      # delivery date -> {at, by}
 MAIL_SEEN = DATA / "mail_seen.json"  # Message-IDs already handled
 NL_SEEN = DATA / "nurturelife_seen.json"
 NL_STATE = DATA / "nurturelife.json"  # newest NurtureLife delivery read from email
+DELIVERIES = DATA / "deliveries.json"  # every week seen, kept until its delivery day has passed
+
+DELIVERY_KEYS = ("menu_id", "url", "delivery_date", "delivery_label", "cutoff", "open", "status",
+                 "order", "meal_count", "kit_count", "subtotal", "delivery_fee", "total")
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("bridge")
@@ -57,6 +61,7 @@ class Bridge:
         self.mail_seen: set = set(json.loads(MAIL_SEEN.read_text())) if MAIL_SEEN.exists() else set()
         self.nl_seen: set = set(json.loads(NL_SEEN.read_text())) if NL_SEEN.exists() else set()
         self.nl: dict = json.loads(NL_STATE.read_text()) if NL_STATE.exists() else {}
+        self.deliveries: dict = json.loads(DELIVERIES.read_text()) if DELIVERIES.exists() else {}
 
     # ---------- "has this week's order been updated?" ----------
 
@@ -71,6 +76,42 @@ class Bridge:
             weeks.append({**w, "updated": bool(u), "updated_at": u and u.get("at"), "updated_by": u and u.get("by")})
         data["weeks"] = weeks
         self.pub.publish_data(data)
+        self.pub.publish_next_delivery(self._next_delivery())
+
+    # ---------- deliveries still to come (closed weeks included) ----------
+
+    def _remember_weeks(self) -> None:
+        """Prefare stops listing a week once its menu closes (Friday), days before it is
+        delivered (Sunday). Keep the last read of every week until its delivery day has passed."""
+        for w in self.data.get("weeks", []):
+            d = w.get("delivery_date")
+            if d:
+                self.deliveries[d] = {k: w.get(k) for k in DELIVERY_KEYS}
+        self._prune_deliveries()
+
+    def _prune_deliveries(self) -> None:
+        today = datetime.now(TZ).date().isoformat()
+        self.deliveries = {d: v for d, v in self.deliveries.items() if d >= today}
+        DELIVERIES.write_text(json.dumps(self.deliveries, indent=2))
+
+    def _next_delivery(self) -> dict | None:
+        today = datetime.now(TZ).date().isoformat()
+        listed = {w.get("delivery_date") for w in self.data.get("weeks", [])}
+        # Dates the bridge knows had an order but never read (e.g. a week that closed before
+        # the bridge started remembering): seed them from the "updated" record.
+        for d in self.updated:
+            if d >= today and d not in self.deliveries:
+                self.deliveries[d] = {"delivery_date": d, "seeded_from": "updated"}
+        future = sorted(d for d in self.deliveries if d >= today)
+        if not future:
+            return None
+        d = future[0]
+        w = dict(self.deliveries[d])
+        u = self.updated.get(d)
+        w.update(delivery_date=d, listed=d in listed,
+                 open=bool(w.get("open")) and d in listed,
+                 updated=bool(u), updated_by=u and u.get("by"))
+        return w
 
     def _mark(self, delivery_date: str | None, updated: bool, by: str, at: str | None = None) -> None:
         if not delivery_date:
@@ -159,6 +200,7 @@ class Bridge:
                 return
             self.data = data
             LAST.write_text(json.dumps(data, indent=2))
+            self._remember_weeks()
             self._publish()
             self.status["last_success"] = data["fetched_at"]
             warnings = sum(len(w.get("warnings", [])) for w in data["weeks"])
@@ -252,7 +294,17 @@ class Bridge:
             self.status["last_error_at"] = datetime.now(TZ).isoformat()
         self.pub.publish_status(state, {k: v for k, v in self.status.items() if k != "state"})
 
+    async def rollover_loop(self) -> None:
+        """Re-publish shortly after each midnight so a delivered week drops off on time."""
+        while True:
+            now = datetime.now(TZ)
+            nxt = (now + timedelta(days=1)).replace(hour=0, minute=1, second=0, microsecond=0)
+            await asyncio.sleep((nxt - now).total_seconds())
+            self._prune_deliveries()
+            self._publish()
+
     async def loop(self) -> None:
+        self._remember_weeks()
         self._publish()  # show the last known data right away
         minutes = int(self.opts.get("poll_minutes", 180))
         while True:
@@ -293,7 +345,8 @@ def make_app(bridge: Bridge) -> web.Application:
         return web.Response(text=body, content_type="text/html")
 
     async def state(request):
-        return web.json_response({"status": bridge.status, "updated": bridge.updated, "nurturelife": bridge.nl, **bridge.data})
+        return web.json_response({"status": bridge.status, "updated": bridge.updated, "nurturelife": bridge.nl,
+                                  "deliveries": bridge.deliveries, **bridge.data})
 
     async def refresh(request):
         bridge.wake.set()
@@ -339,6 +392,7 @@ async def main() -> None:
     holder["bridge"] = bridge
     asyncio.get_running_loop().create_task(bridge.command_worker())
     asyncio.get_running_loop().create_task(bridge.mail_loop())
+    asyncio.get_running_loop().create_task(bridge.rollover_loop())
 
     runner = web.AppRunner(make_app(bridge))
     await runner.setup()

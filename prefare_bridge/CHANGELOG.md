@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0
+
+- **New `sensor.prefare_next_delivery`**: the soonest delivery still to come, including a week whose menu has already closed. Prefare stops listing a week at its Friday cutoff, days before the Sunday delivery, so the week sensors skip ahead; this one doesn't. It keeps the last read of each week (order, meal/kit count, total, `updated`) in `/data/deliveries.json` until the delivery day has passed, then moves on just after midnight. Attributes match the week sensors (no menu), plus `listed` (still on Prefare's menu pages) and `open`.
+
 ## 0.4.0
 
 - **Reads NurtureLife emails** from the same Gmail inbox (sent by NurtureLife, auto-forwarded, or forwarded by hand). New `sensor.nurturelife_next_delivery` (device "NurtureLife"): state = delivery date from the newest NurtureLife email that names one, e.g. "Please Review Your Upcoming Order" ("...for delivery on Wednesday, December 16"). Attributes: `edit_by` (order-change deadline when the email gives one), `subject`, `received`. Only dates are kept; nothing else from those emails is published.
