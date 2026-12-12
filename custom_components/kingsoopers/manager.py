@@ -155,7 +155,7 @@ class GroceryManager:
             for said in h.get("phrases", []):
                 if phrase_key(said) == phrase_key(phrase):
                     s = max(s, 1.5)
-            if s >= 0.5:
+            if s >= 1.0:  # every (non-filler) word of the list item is in the product name
                 scored.append((s + min(h.get("count", 1), 10) * 0.05, {"product_id": pid, **h}))
         scored.sort(key=lambda x: -x[0])
         return scored
@@ -163,7 +163,10 @@ class GroceryManager:
     async def _resolve_history(self, h: dict) -> dict | None:
         pid = h.get("product_id")
         if pid and not str(pid).startswith("name:"):
-            return await self.api.product(pid, self.location_id)
+            p = await self.api.product(pid, self.location_id)
+            if p:
+                return p
+        # Unknown or mistyped UPC: fall back to the product name.
         results = await self.api.search(h.get("description", ""), self.location_id, 3)
         return results[0] if results else None
 
