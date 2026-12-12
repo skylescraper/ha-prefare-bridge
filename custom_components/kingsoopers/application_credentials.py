@@ -6,6 +6,7 @@ so the token request is overridden.
 
 from __future__ import annotations
 
+import logging
 from typing import Any, cast
 
 import aiohttp
@@ -20,6 +21,8 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import OAUTH2_AUTHORIZE, OAUTH2_TOKEN, SCOPES
 
+_LOGGER = logging.getLogger(__name__)
+
 
 class KrogerAuthImplementation(AuthImplementation):
     """OAuth2 implementation using Basic auth on the token endpoint."""
@@ -33,9 +36,16 @@ class KrogerAuthImplementation(AuthImplementation):
         resp = await session.post(
             self.token_url,
             data=data,
-            auth=aiohttp.BasicAuth(self.client_id, self.client_secret),
+            auth=aiohttp.BasicAuth(self.client_id.strip(), self.client_secret.strip()),
             headers={"Accept": "application/json"},
         )
+        if resp.status >= 400:
+            # Kroger's error body names the reason (e.g. invalid_client); it never contains the secret.
+            body = (await resp.text())[:300]
+            _LOGGER.error(
+                "Kroger token request failed: HTTP %s %s (grant %s, client id ...%s)",
+                resp.status, body, data.get("grant_type"), self.client_id.strip()[-4:],
+            )
         resp.raise_for_status()
         return cast(dict, await resp.json())
 
