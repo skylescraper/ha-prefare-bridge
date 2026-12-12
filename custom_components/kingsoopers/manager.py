@@ -42,6 +42,9 @@ _QTY_PATTERNS = (
 )
 _WORD = re.compile(r"[a-z0-9]+")
 _STOP = {"the", "a", "an", "of", "and", "for", "with", "oz", "ct", "lb", "fl", "pk", "pack"}
+# Words people put on a list that don't describe the product itself ("good cheese").
+_FILLER = {"good", "nice", "best", "usual", "regular", "normal", "some", "more", "big", "small",
+           "fresh", "kid", "kids", "cheap", "favorite", "our", "my", "new", "another", "extra"}
 
 
 def split_quantity(text: str) -> tuple[str, int]:
@@ -70,7 +73,7 @@ def tokens(text: str) -> set[str]:
 
 
 def overlap(a: str, b: str) -> float:
-    ta, tb = tokens(a), tokens(b)
+    ta, tb = tokens(a) - _FILLER, tokens(b)
     if not ta or not tb:
         return 0.0
     return len(ta & tb) / len(ta)
@@ -242,6 +245,9 @@ class GroceryManager:
             item["status"] = ST_BLOCKED
             item["reason"] = "Looks like alcohol - never added"
             return item
+        # Closest wording first (Kroger's own order otherwise); stable sort keeps ties in its order.
+        results.sort(key=lambda r: -overlap(phrase, r["description"]))
+        close = bool(results) and overlap(phrase, results[0]["description"]) >= 1.0
         for r in results:
             if len(choices) >= MAX_CHOICES:
                 break
@@ -249,6 +255,10 @@ class GroceryManager:
                 seen.add(r["product_id"])
                 choices.append(choice_view(r, "search"))
         item["choices"] = choices
+        if choices and choices[0]["source"] == "search" and not close:
+            # No product names every word on the list item: don't add it unasked.
+            item["reason"] = "No close match at King Soopers - pick one, or mark it Not from King Soopers"
+            return item
         if choices:
             item["status"] = ST_GUESS
             item["product"] = choices[0]
