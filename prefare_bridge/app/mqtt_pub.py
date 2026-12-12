@@ -154,6 +154,10 @@ class Publisher:
         self._pub("nurturelife/next_delivery/attributes",
                   {k: info.get(k) for k in ("edit_by", "subject", "received")})
 
+    def publish_kingsoopers_order(self, o: dict) -> None:
+        """A King Soopers order confirmation (retained; HA ignores repeats by order number)."""
+        self._pub("kingsoopers/order", o, retain=True)
+
     def close(self) -> None:
         self._pub(f"{BASE}/availability", "offline")
         self.client.loop_stop()

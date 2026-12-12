@@ -1,0 +1,177 @@
+{
+  "config": {
+    "step": {
+      "pick_implementation": {
+        "title": "Pick sign-in method"
+      },
+      "zip": {
+        "title": "Find your store",
+        "description": "ZIP code near your King Soopers.",
+        "data": {
+          "zip_code": "ZIP code"
+        }
+      },
+      "store": {
+        "title": "Store, list and budget",
+        "description": "Pick the store HA shops at, the to-do list it reads, and the most HA may add to the cart in one week.",
+        "data": {
+          "location_id": "Store",
+          "todo_entity": "Shopping list",
+          "budget": "Weekly limit"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Sign in again",
+        "description": "Your King Soopers sign-in expired. Sign in again to keep filling the cart."
+      }
+    },
+    "error": {
+      "cannot_connect": "Couldn't reach King Soopers.",
+      "no_stores": "No stores found near that ZIP code."
+    },
+    "abort": {
+      "already_configured": "This King Soopers account is already set up.",
+      "missing_credentials": "Add your Kroger developer Client ID and secret first (Application credentials).",
+      "missing_configuration": "Add your Kroger developer Client ID and secret first.",
+      "oauth_error": "King Soopers sign-in failed.",
+      "authorize_url_timeout": "Timed out starting the sign-in.",
+      "no_url_available": "No URL available.",
+      "reauth_successful": "Signed in again."
+    },
+    "create_entry": {
+      "default": "King Soopers is connected."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "King Soopers settings",
+        "data": {
+          "todo_entity": "Shopping list",
+          "budget": "Weekly limit"
+        }
+      }
+    }
+  },
+  "application_credentials": {
+    "description": "Use the Client ID and Client secret from your app at {developer_url}. The app's redirect URI must be {redirect_url}."
+  },
+  "services": {
+    "build_draft": {
+      "name": "Build grocery draft",
+      "description": "Read the shopping list and match each item to a King Soopers product."
+    },
+    "get_draft": {
+      "name": "Get grocery draft",
+      "description": "Return the current draft with every item and its choices."
+    },
+    "choose": {
+      "name": "Choose product",
+      "description": "Set the product (or skip) for one draft item, and optionally remember it.",
+      "fields": {
+        "uid": {
+          "name": "Uid",
+          "description": "Uid"
+        },
+        "product_id": {
+          "name": "Product id",
+          "description": "Product id"
+        },
+        "quantity": {
+          "name": "Quantity",
+          "description": "Quantity"
+        },
+        "remember": {
+          "name": "Remember",
+          "description": "Remember"
+        },
+        "skip": {
+          "name": "Skip",
+          "description": "Skip"
+        },
+        "search_term": {
+          "name": "Search term",
+          "description": "Search term"
+        }
+      }
+    },
+    "search": {
+      "name": "Search products",
+      "description": "Search King Soopers products at your store.",
+      "fields": {
+        "term": {
+          "name": "Term",
+          "description": "Term"
+        }
+      }
+    },
+    "push_cart": {
+      "name": "Fill King Soopers cart",
+      "description": "Add the draft's items to your King Soopers cart for delivery.",
+      "fields": {
+        "confirm_over_budget": {
+          "name": "Confirm over budget",
+          "description": "Confirm over budget"
+        }
+      }
+    },
+    "record_order": {
+      "name": "Record order",
+      "description": "Record an order confirmation: check items off and save the delivery window.",
+      "fields": {
+        "order_number": {
+          "name": "Order number",
+          "description": "Order number"
+        },
+        "delivery_start": {
+          "name": "Delivery start",
+          "description": "Delivery start"
+        },
+        "delivery_end": {
+          "name": "Delivery end",
+          "description": "Delivery end"
+        },
+        "total": {
+          "name": "Total",
+          "description": "Total"
+        },
+        "item_count": {
+          "name": "Item count",
+          "description": "Item count"
+        },
+        "received": {
+          "name": "Received",
+          "description": "Received"
+        },
+        "subject": {
+          "name": "Subject",
+          "description": "Subject"
+        }
+      }
+    },
+    "import_history": {
+      "name": "Import shopping history",
+      "description": "Seed past purchases so guesses get better.",
+      "fields": {
+        "items": {
+          "name": "Items",
+          "description": "Items"
+        }
+      }
+    },
+    "forget": {
+      "name": "Forget phrase",
+      "description": "Forget what a list phrase means.",
+      "fields": {
+        "phrase": {
+          "name": "Phrase",
+          "description": "Phrase"
+        }
+      }
+    },
+    "get_memory": {
+      "name": "Get memory",
+      "description": "Return remembered phrases and purchase history."
+    }
+  }
+}

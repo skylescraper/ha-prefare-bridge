@@ -186,3 +186,87 @@ def fetch_nurturelife(user: str, password: str, seen: set[str], days: int = 30) 
                         **parse_nurturelife(body, received)})
     out.sort(key=lambda e: e.get("received") or "")
     return out
+
+
+# ---------- King Soopers (grocery delivery) order confirmations ----------
+# Only the order number, delivery window, item count and total are read; the
+# email's address and phone are never kept. Example text ("Order Confirmed, Kyle"):
+#   "Your order will be delivered on Nov 27, 2026 between 8:01pm and 9:05pm."
+#   "We received your order 1263320460561812704 and it looks good."
+#   "NUMBER OF ITEMS: 3"   "Total* $50.10"
+
+KS_WINDOW_RE = re.compile(
+    r"deliver(?:ed|y)\s+(?:on\s+)?(?:date:?\s+)?(?:[A-Za-z]+day\s*-?\s*)?([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s+(\d{4})\s+"
+    r"between\s+(\d{1,2})(?::(\d\d))?\s*([ap])\.?m\.?\s+and\s+(\d{1,2})(?::(\d\d))?\s*([ap])\.?m", re.I)
+KS_ORDER_RE = re.compile(r"received your order\s+#?\s*(\d{6,})", re.I)
+KS_ITEMS_RE = re.compile(r"NUMBER OF ITEMS:?\s*(\d+)", re.I)
+KS_TOTAL_RE = re.compile(r"\bTotal\*?[^$\d]{0,20}\$\s*([\d,]+\.\d\d)")
+
+
+def _hm(h: str, m: str | None, ap: str) -> tuple[int, int]:
+    return int(h) % 12 + (12 if ap.lower() == "p" else 0), int(m or 0)
+
+
+def parse_kingsoopers(subject: str, body: str) -> dict | None:
+    """Order confirmation -> {order_number, delivery_start, delivery_end, item_count, total} (naive local times)."""
+    flat = re.sub(r"\s+", " ", body)
+    if "order confirmed" not in (subject or "").lower() and not KS_ORDER_RE.search(flat):
+        return None
+    out: dict = {"order_number": None, "delivery_start": None, "delivery_end": None,
+                 "item_count": None, "total": None}
+    m = KS_ORDER_RE.search(flat)
+    if m:
+        out["order_number"] = m.group(1)
+    m = KS_WINDOW_RE.search(flat)
+    if m:
+        mon = NL_MONTHS.get(m.group(1).lower()) or next(
+            (v for k, v in NL_MONTHS.items() if k.startswith(m.group(1).lower()[:3])), None)
+        if mon:
+            y, d = int(m.group(3)), int(m.group(2))
+            sh, sm = _hm(m.group(4), m.group(5), m.group(6))
+            eh, em = _hm(m.group(7), m.group(8), m.group(9))
+            try:
+                out["delivery_start"] = datetime(y, mon, d, sh, sm).isoformat()
+                out["delivery_end"] = datetime(y, mon, d, eh, em).isoformat()
+            except ValueError:
+                pass
+    m = KS_ITEMS_RE.search(flat)
+    if m:
+        out["item_count"] = int(m.group(1))
+    m = KS_TOTAL_RE.search(flat)
+    if m:
+        out["total"] = float(m.group(1).replace(",", ""))
+    return out
+
+
+def fetch_kingsoopers(user: str, password: str, seen: set[str], days: int = 30) -> list[dict]:
+    """King Soopers order confirmations (sent by them, or forwarded) not in `seen`, oldest first."""
+    since = (datetime.now() - timedelta(days=days)).strftime("%d-%b-%Y")
+    out = []
+    with imaplib.IMAP4_SSL("imap.gmail.com", 993, timeout=30) as imap:
+        imap.login(user, password)
+        status, _ = imap.select('"[Gmail]/All Mail"', readonly=True)
+        if status != "OK":
+            imap.select("INBOX", readonly=True)
+        status, data = imap.search(
+            None, f'(SINCE {since} OR OR FROM "kingsoopersmail.com" FROM "krogermail.com" BODY "kingsoopersmail.com")')
+        if status != "OK":
+            return out
+        for num in data[0].split():
+            status, parts = imap.fetch(num, "(BODY.PEEK[])")
+            if status != "OK" or not parts or not isinstance(parts[0], tuple):
+                continue
+            msg = email.message_from_bytes(parts[0][1], policy=default_policy)
+            mid = (msg.get("Message-ID") or f"num-{num.decode()}").strip()
+            if mid in seen:
+                continue
+            subject = str(msg.get("Subject") or "").strip()
+            try:
+                received = parsedate_to_datetime(msg.get("Date")).isoformat()
+            except Exception:
+                received = None
+            info = parse_kingsoopers(subject, _text(msg))
+            out.append({"message_id": mid, "subject": subject[:250], "received": received,
+                        "order": info})
+    out.sort(key=lambda e: e.get("received") or "")
+    return out

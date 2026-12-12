@@ -1,0 +1,80 @@
+build_draft:
+get_draft:
+choose:
+  fields:
+    uid:
+      required: true
+      selector:
+        text:
+    product_id:
+      selector:
+        text:
+    quantity:
+      selector:
+        number:
+          min: 1
+          max: 24
+    remember:
+      default: true
+      selector:
+        boolean:
+    skip:
+      default: false
+      selector:
+        boolean:
+    search_term:
+      selector:
+        text:
+search:
+  fields:
+    term:
+      required: true
+      selector:
+        text:
+push_cart:
+  fields:
+    confirm_over_budget:
+      default: false
+      selector:
+        boolean:
+record_order:
+  fields:
+    order_number:
+      selector:
+        text:
+    delivery_start:
+      selector:
+        datetime:
+    delivery_end:
+      selector:
+        datetime:
+    total:
+      selector:
+        number:
+          min: 0
+          max: 2000
+          step: 0.01
+    item_count:
+      selector:
+        number:
+          min: 0
+          max: 500
+    received:
+      selector:
+        datetime:
+    subject:
+      selector:
+        text:
+import_history:
+  fields:
+    items:
+      required: true
+      selector:
+        object:
+forget:
+  fields:
+    phrase:
+      required: true
+      selector:
+        text:
+get_memory:

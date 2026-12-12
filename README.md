@@ -22,3 +22,13 @@ See [prefare_bridge/DOCS.md](prefare_bridge/DOCS.md) for entities and options.
 - [x] 0.3 — read Prefare's emails: track updated weeks, flag delays/problems
 
 Not affiliated with Prefare.
+
+
+## King Soopers Groceries (Home Assistant integration)
+
+This repo also holds `custom_components/kingsoopers`, a Home Assistant integration that turns a shared shopping list (a to-do list) into a King Soopers delivery cart through Kroger's public API. Install it by adding this repo to the Marketplace as an **Integration** repository.
+
+- Sign-in: Kroger developer app (Products, Cart, Locations, Identity; redirect `https://my.home-assistant.io/redirect/oauth`), entered under Application credentials.
+- It remembers what each list phrase means ("good cheese" -> one product), guesses unknown items from past orders and King Soopers search, asks before substituting, never adds alcohol, and keeps a weekly spending limit.
+- Kroger's API can add to the cart but can't check out, read the cart, or read order history. Checkout stays in the King Soopers app; the Prefare Bridge app reads order confirmation emails so HA knows an order went through.
+- Services: `kingsoopers.build_draft`, `get_draft`, `choose`, `search`, `push_cart`, `record_order`, `import_history`, `forget`, `get_memory`. Review card: `custom:kingsoopers-review-card` (resource `/kingsoopers_static/kingsoopers-review-card.js`).

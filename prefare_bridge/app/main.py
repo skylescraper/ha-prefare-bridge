@@ -17,7 +17,7 @@ import mail
 from mqtt_pub import Publisher
 from prefare import TZ, LoginError, OrderError, PrefareClient, parse_delivery_date
 
-VERSION = "0.5.1"
+VERSION = "0.6.0"
 DATA = Path("/data")
 OPTIONS = DATA / "options.json"
 LAST = DATA / "last.json"
@@ -25,6 +25,7 @@ UPDATED = DATA / "updated.json"      # delivery date -> {at, by}
 MAIL_SEEN = DATA / "mail_seen.json"  # Message-IDs already handled
 NL_SEEN = DATA / "nurturelife_seen.json"
 NL_STATE = DATA / "nurturelife.json"  # newest NurtureLife delivery read from email
+KS_SEEN = DATA / "kingsoopers_seen.json"  # King Soopers confirmation Message-IDs
 DELIVERIES = DATA / "deliveries.json"  # every week seen, kept until its delivery day has passed
 
 DELIVERY_KEYS = ("menu_id", "url", "delivery_date", "delivery_label", "cutoff", "open", "status",
@@ -61,6 +62,7 @@ class Bridge:
         self.mail_seen: set = set(json.loads(MAIL_SEEN.read_text())) if MAIL_SEEN.exists() else set()
         self.nl_seen: set = set(json.loads(NL_SEEN.read_text())) if NL_SEEN.exists() else set()
         self.nl: dict = json.loads(NL_STATE.read_text()) if NL_STATE.exists() else {}
+        self.ks_seen: set = set(json.loads(KS_SEEN.read_text())) if KS_SEEN.exists() else set()
         self.deliveries: dict = json.loads(DELIVERIES.read_text()) if DELIVERIES.exists() else {}
 
     # ---------- "has this week's order been updated?" ----------
@@ -148,6 +150,8 @@ class Bridge:
                 await self._handle_mail(new)
                 nl = await asyncio.to_thread(mail.fetch_nurturelife, user, pw, self.nl_seen)
                 self._handle_nurturelife(nl)
+                ks = await asyncio.to_thread(mail.fetch_kingsoopers, user, pw, self.ks_seen)
+                self._handle_kingsoopers(ks)
             except Exception as err:
                 log.warning("Reading Gmail failed: %s", err)
                 self.status["mail_error"] = f"{type(err).__name__}: {err}"[:200]
@@ -183,6 +187,22 @@ class Bridge:
             NL_SEEN.write_text(json.dumps(sorted(self.nl_seen)))
             NL_STATE.write_text(json.dumps(self.nl, indent=2))
         self.pub.publish_nurturelife(self.nl)
+
+    def _handle_kingsoopers(self, new: list[dict]) -> None:
+        """Publish each King Soopers order confirmation once (HA records it)."""
+        for e in new:
+            self.ks_seen.add(e["message_id"])
+            o = e.get("order")
+            log.info("King Soopers email: %s -> %s", e["subject"], o)
+            if not o:
+                continue
+            payload = {**o, "received": e.get("received"), "subject": e.get("subject")}
+            for k in ("delivery_start", "delivery_end"):
+                if payload.get(k):
+                    payload[k] = datetime.fromisoformat(payload[k]).replace(tzinfo=TZ).isoformat()
+            self.pub.publish_kingsoopers_order(payload)
+        if new:
+            KS_SEEN.write_text(json.dumps(sorted(self.ks_seen)))
 
     async def refresh(self) -> None:
         async with self.lock:

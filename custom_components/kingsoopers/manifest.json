@@ -1,0 +1,15 @@
+{
+  "domain": "kingsoopers",
+  "name": "King Soopers Groceries",
+  "codeowners": [],
+  "config_flow": true,
+  "dependencies": [
+    "application_credentials",
+    "http",
+    "todo"
+  ],
+  "documentation": "https://developer.kroger.com",
+  "iot_class": "cloud_polling",
+  "requirements": [],
+  "version": "0.1.0"
+}

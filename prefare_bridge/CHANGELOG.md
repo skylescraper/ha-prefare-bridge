@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0
+
+- **Reads King Soopers order confirmations** from the same Gmail inbox ("Order Confirmed, ..."; sent by King Soopers, auto-forwarded, or forwarded by hand). Each one is published once to MQTT `kingsoopers/order` (retained): `order_number`, `delivery_start`, `delivery_end` (Denver time), `item_count`, `total`, `received`. The King Soopers Groceries integration records it. The email's address and phone are never read out or kept.
+
 ## 0.5.1
 
 - On start, weeks that closed before 0.5.0 are recovered from the saved page copies (`/data/debug/menu_*.json`), so their order and meal count show in `sensor.prefare_next_delivery`.
