@@ -63,5 +63,6 @@ ST_QUESTION = "question"  # substitution question (usual item out / other on sal
 ST_NOT_FOUND = "not_found"  # nothing usable found
 ST_SKIP = "skip"  # remembered as "not from King Soopers"
 ST_BLOCKED = "blocked"  # alcohol
+ST_REMOVED = "removed"  # gone from the list (deleted or checked off) before the cart was filled
 
 ADDABLE = (ST_OK, ST_GUESS, ST_QUESTION)

@@ -1,5 +1,5 @@
-/* King Soopers grocery review card. v0.1.0. Pure ASCII on purpose. */
-const KS_CARD_VERSION = "0.1.0";
+/* King Soopers grocery review card. v0.1.1. Pure ASCII on purpose. */
+const KS_CARD_VERSION = "0.1.1";
 
 const KS_LABEL = {
   ok: ["OK", "#2e7d32"],
@@ -8,6 +8,7 @@ const KS_LABEL = {
   not_found: ["Not found", "#6d4c41"],
   skip: ["Skipped", "#757575"],
   blocked: ["Not added", "#757575"],
+  removed: ["Off the list", "#9e9e9e"],
 };
 
 function esc(s) {

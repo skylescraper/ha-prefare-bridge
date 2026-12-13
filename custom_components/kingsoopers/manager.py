@@ -26,6 +26,7 @@ from .const import (
     ST_NOT_FOUND,
     ST_OK,
     ST_QUESTION,
+    ST_REMOVED,
     ST_SKIP,
     STORAGE_VERSION,
 )
@@ -378,12 +379,61 @@ class GroceryManager:
             sum((it["product"].get("price") or 0) * it["quantity"] for it in self._addable()), 2
         )
 
+    async def _sync_with_list(self, draft: dict) -> dict:
+        """Re-read the list right before filling the cart.
+
+        Items deleted or checked off since the draft was built are dropped (so
+        nothing bought elsewhere gets doubled up); items whose text was edited
+        are matched again. Items added after the draft are only reported.
+        """
+        try:
+            open_items = await self._open_items()
+        except Exception as err:  # noqa: BLE001
+            raise HomeAssistantError(
+                f"Couldn't re-check the shopping list before filling the cart: {err}"
+            ) from err
+        current = {it.get("uid"): it.get("summary", "") for it in open_items if it.get("uid")}
+        removed, changed = [], []
+        for idx, it in enumerate(draft["items"]):
+            if it["status"] == ST_REMOVED:
+                continue
+            uid = it.get("uid")
+            if uid not in current:
+                it.update(
+                    status=ST_REMOVED, product=None, choices=[],
+                    reason="Taken off the list (deleted or checked off) after the draft was built",
+                )
+                removed.append(it["text"])
+            elif phrase_key(current[uid]) != phrase_key(it["text"]):
+                try:
+                    fresh = await self._match(current[uid])
+                except KrogerApiError as err:
+                    _LOGGER.warning("Re-matching %s failed: %s", current[uid], err)
+                    fresh = {
+                        "text": current[uid], "phrase": current[uid], "key": phrase_key(current[uid]),
+                        "quantity": 1, "status": ST_NOT_FOUND, "product": None, "choices": [],
+                        "reason": "King Soopers search failed", "answered": False,
+                    }
+                fresh["uid"] = uid
+                fresh["reason"] = f"Changed on the list (was \"{it['text']}\"). " + fresh["reason"]
+                draft["items"][idx] = fresh
+                changed.append(current[uid])
+        in_draft = {it.get("uid") for it in draft["items"]}
+        new_on_list = [txt for uid, txt in current.items() if uid not in in_draft]
+        draft["list_checked_at"] = dt_util.utcnow().isoformat()
+        if removed or changed:
+            await self._save()
+        return {"removed_from_list": removed, "changed_on_list": changed, "new_on_list": new_on_list}
+
     async def push_cart(self, confirm_over_budget: bool) -> dict:
         draft = self._draft()
         if draft.get("status") == "pushed":
             raise ServiceValidationError("This draft is already in the cart - build a new one first")
+        list_check = await self._sync_with_list(draft)
         items = self._addable()
         if not items:
+            if list_check["removed_from_list"]:
+                raise ServiceValidationError("Nothing to add - the rest was taken off the list")
             raise ServiceValidationError("Nothing to add")
         total = self.estimate()
         if total > self.budget and not confirm_over_budget:
@@ -392,6 +442,7 @@ class GroceryManager:
                 "needs_confirmation": True,
                 "estimate": total,
                 "budget": self.budget,
+                **list_check,
             }
             self.hass.bus.async_fire(EVENT_CART_PUSHED, result)
             return result
@@ -430,8 +481,11 @@ class GroceryManager:
             "budget": self.budget,
             "count": len(items),
             "guessed": guessed,
-            "left_out": [it["text"] for it in draft["items"] if it not in items],
+            "left_out": [
+                it["text"] for it in draft["items"] if it not in items and it["status"] != ST_REMOVED
+            ],
             "warning": warning,
+            **list_check,
         }
         self.hass.bus.async_fire(EVENT_CART_PUSHED, result)
         return result
