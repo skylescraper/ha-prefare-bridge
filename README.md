@@ -17,7 +17,7 @@ See [prefare_bridge/DOCS.md](prefare_bridge/DOCS.md) for entities and options.
 
 ## House tabs
 
-`card/house-tabs.js` adds `custom:hov-tab-bar` (floating tabs along the bottom of a dashboard) and `custom:hov-food-card` (delivered meals to tick off, upcoming food deliveries, Prefare picks). Options are at the top of the file.
+`card/house-tabs.js` adds `custom:hov-tab-bar` (floating tabs along the bottom of a dashboard), `custom:hov-food-card` (delivered meals to tick off, upcoming food deliveries, Prefare picks) and `custom:hov-house-card` (a cutaway drawing of the house whose rooms glow with their lights, plus doors, heat and switches). Options are at the top of the file.
 
 ## Roadmap
 
