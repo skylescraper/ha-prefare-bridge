@@ -44,6 +44,18 @@ class OrderError(Exception):
     """An order change was refused or didn't stick; nothing was saved."""
 
 
+def fix_delivery_day(d: date) -> date:
+    """Prefare delivers on Mondays, but its pages sometimes show the date a day early
+    (Sunday). Read a Sunday as the Monday after it; leave any other day alone."""
+    return d + timedelta(days=1) if d.weekday() == 6 else d
+
+
+def delivery_label(d: date) -> str:
+    """date -> 'Monday, January 4th', the way Prefare writes it."""
+    suffix = "th" if 11 <= d.day <= 13 else {1: "st", 2: "nd", 3: "rd"}.get(d.day % 10, "th")
+    return f"{d:%A}, {d:%B} {d.day}{suffix}"
+
+
 def parse_delivery_date(text: str | None, today: date) -> date | None:
     """'Monday, January 4th' -> date, picking the year that lands nearest today."""
     if not text:
@@ -58,7 +70,7 @@ def parse_delivery_date(text: str | None, today: date) -> date | None:
             options.append(date(y, month, day))
         except ValueError:
             pass
-    return min(options, key=lambda d: abs((d - today).days)) if options else None
+    return fix_delivery_day(min(options, key=lambda d: abs((d - today).days))) if options else None
 
 
 def parse_cutoff(text: str | None, delivery: date | None) -> datetime | None:
@@ -341,7 +353,7 @@ class PrefareClient:
             "menu_id": menu_id,
             "url": f"{BASE}/menus/{menu_id}",
             "delivery_date": delivery.isoformat() if delivery else None,
-            "delivery_label": raw.get("delivery_date_text"),
+            "delivery_label": delivery_label(delivery) if delivery else raw.get("delivery_date_text"),
             "cutoff": cutoff.isoformat() if cutoff else None,
             "cutoff_label": raw.get("cutoff_text"),
             "open": bool(cutoff and cutoff > datetime.now(TZ)),

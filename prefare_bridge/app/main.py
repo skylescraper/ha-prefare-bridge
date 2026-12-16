@@ -7,7 +7,7 @@ import html
 import json
 import logging
 import os
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import aiohttp
@@ -15,9 +15,10 @@ from aiohttp import web
 
 import mail
 from mqtt_pub import Publisher
-from prefare import TZ, LoginError, OrderError, PrefareClient, parse_delivery_date
+from prefare import (TZ, LoginError, OrderError, PrefareClient, delivery_label, fix_delivery_day,
+                     parse_delivery_date)
 
-VERSION = "0.6.0"
+VERSION = "0.6.1"
 DATA = Path("/data")
 OPTIONS = DATA / "options.json"
 LAST = DATA / "last.json"
@@ -46,6 +47,27 @@ async def mqtt_settings() -> dict:
             return (await r.json())["data"]
 
 
+def fix_day(iso: str) -> str:
+    """Same as fix_delivery_day, for an ISO date string."""
+    return fix_delivery_day(date.fromisoformat(iso)).isoformat()
+
+
+def fix_days(by_date: dict) -> dict:
+    """Move records saved under a Sunday to the Monday; a record already there wins."""
+    out = {d: v for d, v in by_date.items() if fix_day(d) == d}
+    for d, v in by_date.items():
+        out.setdefault(fix_day(d), v)
+    return out
+
+
+def fix_week(w: dict) -> dict:
+    d = w.get("delivery_date")
+    if not d or fix_day(d) == d:
+        return w
+    d = fix_day(d)
+    return {**w, "delivery_date": d, "delivery_label": delivery_label(date.fromisoformat(d))}
+
+
 class Bridge:
     def __init__(self, opts: dict, pub: Publisher):
         self.opts = opts
@@ -64,6 +86,11 @@ class Bridge:
         self.nl: dict = json.loads(NL_STATE.read_text()) if NL_STATE.exists() else {}
         self.ks_seen: set = set(json.loads(KS_SEEN.read_text())) if KS_SEEN.exists() else set()
         self.deliveries: dict = json.loads(DELIVERIES.read_text()) if DELIVERIES.exists() else {}
+        # Before 0.6.1 one week could be saved under both its Sunday and its Monday.
+        self.updated = fix_days(self.updated)
+        self.deliveries = {d: fix_week(v) for d, v in fix_days(self.deliveries).items()}
+        if self.data.get("weeks"):
+            self.data["weeks"] = [fix_week(w) for w in self.data["weeks"]]
 
     # ---------- "has this week's order been updated?" ----------
 
@@ -84,10 +111,13 @@ class Bridge:
 
     def _remember_weeks(self) -> None:
         """Prefare stops listing a week once its menu closes (Friday), days before it is
-        delivered (Sunday). Keep the last read of every week until its delivery day has passed."""
+        delivered (Monday). Keep the last read of every week until its delivery day has passed."""
         for w in self.data.get("weeks", []):
             d = w.get("delivery_date")
             if d:
+                # One record per menu: if Prefare moves a week to another day, the old day goes.
+                self.deliveries = {k: v for k, v in self.deliveries.items()
+                                   if k == d or v.get("menu_id") != w.get("menu_id")}
                 self.deliveries[d] = {k: w.get(k) for k in DELIVERY_KEYS}
         self._prune_deliveries()
 
@@ -129,7 +159,7 @@ class Bridge:
 
     def _delivery_date_for(self, cmd: dict) -> str | None:
         if cmd.get("delivery_date"):
-            return str(cmd["delivery_date"])
+            return fix_day(str(cmd["delivery_date"]))
         mid = self._menu_id_for(cmd)
         for w in self.data.get("weeks", []):
             if int(w["menu_id"]) == mid:

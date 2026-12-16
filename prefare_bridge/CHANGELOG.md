@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.1
+
+- **Delivery day fixed.** Prefare delivers on Mondays, but its pages sometimes show the date a day early, so a week could be saved under both Sunday and Monday and `sensor.prefare_next_delivery` showed the Sunday. A Sunday is now read as the Monday after it, in dates and labels. Records already saved under a Sunday are moved on start.
+- Each menu keeps one delivery record: if Prefare moves a week to another day, the old day is dropped.
+
 ## 0.6.0
 
 - **Reads King Soopers order confirmations** from the same Gmail inbox ("Order Confirmed, ..."; sent by King Soopers, auto-forwarded, or forwarded by hand). Each one is published once to MQTT `kingsoopers/order` (retained): `order_number`, `delivery_start`, `delivery_end` (Denver time), `item_count`, `total`, `received`. The King Soopers Groceries integration records it. The email's address and phone are never read out or kept.
