@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.0
+
+- `sensor.prefare_next_delivery`: each meal in `order` now carries its photo (`image`), so a dashboard can show the delivered meals after Prefare has taken the menu down.
+
 ## 0.6.1
 
 - **Delivery day fixed.** Prefare delivers on Mondays, but its pages sometimes show the date a day early, so a week could be saved under both Sunday and Monday and `sensor.prefare_next_delivery` showed the Sunday. A Sunday is now read as the Monday after it, in dates and labels. Records already saved under a Sunday are moved on start.

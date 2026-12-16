@@ -1,5 +1,5 @@
 name: Prefare Bridge
-version: "0.6.1"
+version: "0.7.0"
 slug: prefare_bridge
 description: Brings your Prefare meal menus and orders into Home Assistant.
 url: https://github.com/skylescraper/ha-prefare-bridge

@@ -13,6 +13,12 @@ See [prefare_bridge/DOCS.md](prefare_bridge/DOCS.md) for entities and options.
 
 `card/prefare-picker-card.js` is a dashboard card for picking each week's meals. Put it in `/config/www/`, add `/local/prefare-picker-card.js?v=<version>` as a JavaScript module resource, then use `type: custom:prefare-picker-card` (options: `max_kits`, `max_per_item`, `confirm_over`, matching the app's settings).
 
+`?week=YYYY-MM-DD` on the dashboard's URL opens that delivery week.
+
+## House tabs
+
+`card/house-tabs.js` adds `custom:hov-tab-bar` (floating tabs along the bottom of a dashboard) and `custom:hov-food-card` (delivered meals to tick off, upcoming food deliveries, Prefare picks). Options are at the top of the file.
+
 ## Roadmap
 
 - [x] 0.1 — read menus and orders (read-only)

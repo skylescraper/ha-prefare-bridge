@@ -18,7 +18,7 @@ from mqtt_pub import Publisher
 from prefare import (TZ, LoginError, OrderError, PrefareClient, delivery_label, fix_delivery_day,
                      parse_delivery_date)
 
-VERSION = "0.6.1"
+VERSION = "0.7.0"
 DATA = Path("/data")
 OPTIONS = DATA / "options.json"
 LAST = DATA / "last.json"
@@ -66,6 +66,16 @@ def fix_week(w: dict) -> dict:
         return w
     d = fix_day(d)
     return {**w, "delivery_date": d, "delivery_label": delivery_label(date.fromisoformat(d))}
+
+
+def delivery_record(w: dict) -> dict:
+    """What is kept of a week until it's delivered. The menu itself is dropped, but each
+    ordered meal keeps its photo, which Prefare stops showing once the menu closes."""
+    rec = {k: w.get(k) for k in DELIVERY_KEYS}
+    images = {(m.get("name") or "").strip(): m.get("image") for m in w.get("menu") or []}
+    rec["order"] = [{**o, "image": o.get("image") or images.get((o.get("name") or "").strip())}
+                    for o in w.get("order") or []]
+    return rec
 
 
 class Bridge:
@@ -118,7 +128,7 @@ class Bridge:
                 # One record per menu: if Prefare moves a week to another day, the old day goes.
                 self.deliveries = {k: v for k, v in self.deliveries.items()
                                    if k == d or v.get("menu_id") != w.get("menu_id")}
-                self.deliveries[d] = {k: w.get(k) for k in DELIVERY_KEYS}
+                self.deliveries[d] = delivery_record(w)
         self._prune_deliveries()
 
     def _prune_deliveries(self) -> None:
@@ -364,7 +374,7 @@ class Bridge:
                 continue
             d = w.get("delivery_date")
             if d and (d not in self.deliveries or self.deliveries[d].get("seeded_from")):
-                self.deliveries[d] = {k: w.get(k) for k in DELIVERY_KEYS}
+                self.deliveries[d] = delivery_record(w)
                 log.info("Remembered delivery %s from %s", d, p.name)
 
     async def loop(self) -> None:

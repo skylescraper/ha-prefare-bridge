@@ -9,7 +9,7 @@
  * max_per_item: 4        # optional, should match the app's max_per_item
  * confirm_over: 300      # optional, should match the app's confirm_over
  */
-const CARD_VERSION = "1.1.0";
+const CARD_VERSION = "1.2.0";
 
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -180,6 +180,12 @@ class PrefarePickerCard extends HTMLElement {
   _render() {
     if (!this._hass || !this.shadowRoot) return;
     const weeks = this._weeks();
+    if (this._weekAsked !== location.search && weeks.length) {
+      // .../prefare?week=2027-01-11 opens that delivery week.
+      this._weekAsked = location.search;
+      const i = weeks.findIndex((w) => w.state === new URLSearchParams(location.search).get("week"));
+      if (i >= 0) this._tab = i;
+    }
     if (this._tab >= weeks.length) this._tab = 0;
     const st = this._hass.states[this._config.status];
     const root = this.shadowRoot;
