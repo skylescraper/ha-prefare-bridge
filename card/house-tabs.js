@@ -17,14 +17,14 @@
  *     # art: bed | kitchen | living | den | tv | play | kids. Light option keep: true = "Lights off" leaves it on.
  *     # living also takes tree: switch.z
  * status:                                 # chips above the house
- *   - { kind: lock | door | garage | leak, name: Front door, entities: [lock.x], names: [Front] }
+ *   - { kind: lock | door | garage | leak | alarm, name: Front door, entities: [lock.x], names: [Front] }
  * climate: climate.x
  * holiday_until: 2027-01-15   # holiday touches, the tree and toggles marked holiday: true hide from this date on
  * A room's lights can also be plugs (switch.x).
  * toggles:
  *   - { entity: switch.z, name: Christmas tree, note: Off at midnight, confirm: "Ask this before turning on" }
  */
-const TABS_VERSION = '1.2.0';
+const TABS_VERSION = '1.2.1';
 const U = (n) => String.fromCharCode(n);
 const APOS = U(8217);
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -46,6 +46,7 @@ const ICONS = {
   door: '<path d="M6 21V4h12v17M3.5 21h17M14.5 12.5v.1"/>',
   garage: '<path d="M3 20V9l9-5 9 5v11M7 20v-8h10v8M7 16h10"/>',
   leak: '<path d="M12 3.5s6 6.3 6 10.5a6 6 0 0 1-12 0c0-4.2 6-10.5 6-10.5z"/>',
+  alarm: '<path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   bag: '<path d="M4 8h16l-1 12H5z"/><path d="M9 8a3 3 0 0 1 6 0"/>',
   box: '<path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
@@ -579,6 +580,8 @@ class HovHouseCard extends HTMLElement {
     if (gone) return { c: 'warn', t: 'Offline' };
     if (x.kind === 'lock') return st[0].state === 'locked' ? { c: '', t: 'Locked' } : { c: 'warn', t: st[0].state === 'unlocked' ? 'Unlocked' : st[0].state.charAt(0).toUpperCase() + st[0].state.slice(1) };
     if (x.kind === 'leak') return st.some((s) => s && s.state === 'on') ? { c: 'bad', t: 'Water found' } : { c: '', t: 'Dry' };
+    if (x.kind === 'alarm') return ({ disarmed: { c: '', t: 'Off' }, armed_home: { c: '', t: 'Stay' }, armed_away: { c: '', t: 'Away' }, armed_night: { c: '', t: 'Night' }, armed_vacation: { c: '', t: 'Vacation' },
+      arming: { c: 'warn', t: 'Arming' }, pending: { c: 'warn', t: 'Entry delay' }, triggered: { c: 'bad', t: 'Going off' } })[st[0].state] || { c: 'warn', t: st[0].state };
     if (x.kind === 'garage') return st[0].state === 'closed' ? { c: '', t: 'Closed' } : { c: 'warn', t: st[0].state.charAt(0).toUpperCase() + st[0].state.slice(1) };
     const open = ids.filter((id, i) => st[i] && st[i].state === 'on').map((id) => (x.names || [])[ids.indexOf(id)] || 'One');
     if (open.length) return { c: 'warn', t: open.join(' and ') + ' open' };
