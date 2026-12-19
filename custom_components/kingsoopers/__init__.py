@@ -72,6 +72,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         float(opts.get(CONF_BUDGET, DEFAULT_BUDGET)),
     )
     await mgr.async_load()
+    # Remember the options this entry was loaded with. The OAuth session
+    # writes each refreshed token into entry.data, which also fires the
+    # update listener; only a real options change should reload the entry.
+    mgr.loaded_options = dict(entry.options)
     entry.runtime_data = mgr
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_reload))
@@ -79,6 +83,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def _reload(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    mgr = getattr(entry, "runtime_data", None)
+    if mgr is not None and dict(entry.options) == getattr(mgr, "loaded_options", None):
+        # Token refresh (entry.data changed): reloading here would swap in a
+        # fresh manager mid-call and throw away whatever that call saves.
+        return
     await hass.config_entries.async_reload(entry.entry_id)
 
 
